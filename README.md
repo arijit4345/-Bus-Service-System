@@ -1,0 +1,1 @@
+ ‘Bus Service System’ (BSS) – an internet-based application for allowing users to search, book and pay for buses and to track their journey. It serves as a common source of information for the project group along with teachers, programmers and testers. These requirements will be used in order to design, build and validate the system.
