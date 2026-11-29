@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Trip details · Bus Service System{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ url_for('index') }}">← Back to search</a>
+<section class="detail-heading"><p class="eyebrow">Trip {{ '%04d'|format(trip.trip_id) }}</p><h1>{{ trip.route.source }} <span class="arrow">→</span> {{ trip.route.destination }}</h1><p>{{ trip.travel_date.strftime('%A, %d %B %Y') }} · {{ trip.bus.operator }}</p></section>
+<section class="detail-grid">
+  <article class="panel trip-detail-panel">
+    <div class="detail-row"><span>Departure</span><strong>{{ trip.departure_time }} <small>{{ trip.route.source }}</small></strong></div>
+    <div class="detail-row"><span>Arrival</span><strong>{{ trip.arrival_time }} <small>{{ trip.route.destination }}</small></strong></div>
+    <div class="detail-row"><span>Boarding</span><strong>{{ trip.boarding_point }} <small>Board by {{ trip.boarding_time }}</small></strong></div>
+    <div class="detail-row"><span>Bus</span><strong>{{ trip.bus.operator }} <small>{{ trip.bus.registration_no }}</small></strong></div>
+    <div class="detail-row"><span>Route stops</span><strong>{{ trip.route.stops or 'Direct route' }}</strong></div>
+  </article>
+  <aside class="panel fare-panel"><p class="eyebrow">Fare per passenger</p><div class="fare">₹{{ '%.0f'|format(trip.fare) }}</div><p>{{ trip.available_seats }} of {{ trip.bus.capacity }} seats currently available</p><button class="button primary" disabled>Seat booking · Next increment</button><small>Booking and payment will be added in the next development increment.</small></aside>
+</section>
+{% endblock %}
