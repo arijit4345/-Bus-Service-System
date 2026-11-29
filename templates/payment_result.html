@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Payment result · Bus Service System{% endblock %}
+{% block content %}
+<section class="payment-failed panel">
+    <span class="failure-mark">!</span>
+    <p class="eyebrow">Payment not completed</p>
+    <h1>Booking was not confirmed.</h1>
+    <p>The simulated gateway declined the payment. The selected seat has been released and is available again.</p>
+    <div class="failure-reference"><span>Attempt reference</span><strong>{{ booking_code }}</strong><span>Gateway
+            transaction</span><strong>{{ transaction_id }}</strong></div>
+    <a class="button primary" href="{{ url_for('trip_details', trip_id=trip.trip_id) }}">Choose a seat and try again
+        <span>→</span></a>
+</section>
+{% endblock %}

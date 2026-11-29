@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Ticket {{ booking.booking_code }} · Bus Service System{% endblock %}
+{% block content %}
+<section class="ticket-page">
+    <div class="ticket-success"><span class="success-mark">✓</span>
+        <div>
+            <p class="eyebrow">Booking confirmed</p>
+            <h1>Your ticket is ready.</h1>
+            <p>Keep your booking reference for your trip.</p>
+        </div>
+    </div>
+    <article class="ticket-card">
+        <div class="ticket-top">
+            <div>
+                <p class="eyebrow">Bus Service System</p>
+                <h2>{{ booking.source }} <span class="arrow">→</span> {{ booking.destination }}</h2>
+            </div>
+            <div class="ticket-code"><small>Booking reference</small><strong>{{ booking.booking_code }}</strong></div>
+        </div>
+        <div class="ticket-route">
+            <div><small>Travel date</small><strong>{{ booking.travel_date }}</strong></div>
+            <div><small>Departure</small><strong>{{ booking.departure_time }}</strong></div>
+            <div><small>Arrival</small><strong>{{ booking.arrival_time }}</strong></div>
+            <div><small>Seat</small><strong>{{ booking.seat_no }}</strong></div>
+        </div>
+        <div class="ticket-details">
+            <div><small>Passenger</small><strong>{{ booking.passenger_name }}</strong></div>
+            <div><small>Bus operator</small><strong>{{ booking.operator }}</strong></div>
+            <div><small>Boarding point</small><strong>{{ booking.boarding_point }} · {{ booking.boarding_time
+                    }}</strong></div>
+            <div><small>Fare paid</small><strong>₹{{ '%.0f'|format(booking.fare) }}</strong></div>
+        </div>
+        <div class="ticket-footer"><span>Payment confirmed · {{ transaction_id }}</span><a
+                href="{{ url_for('index') }}">Search another trip →</a></div>
+    </article>
+    <button class="button outline print-button" onclick="window.print()">Print ticket</button>
+</section>
+{% endblock %}

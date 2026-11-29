@@ -4,7 +4,7 @@ import sqlite3
 
 from flask import Flask, flash, g, redirect, render_template, request, url_for
 
-from models import TripRepository
+from models import BookingService, TripRepository
 
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -60,12 +60,46 @@ def init_db():
         );
         CREATE TABLE IF NOT EXISTS bookings (
             booking_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            booking_code TEXT UNIQUE,
             trip_id INTEGER NOT NULL REFERENCES trips(trip_id),
             seat_no INTEGER NOT NULL,
             passenger_name TEXT NOT NULL,
             passenger_email TEXT NOT NULL,
+            passenger_phone TEXT NOT NULL DEFAULT '',
             status TEXT NOT NULL DEFAULT 'Confirmed',
-            UNIQUE (trip_id, seat_no)
+            created_at TEXT NOT NULL DEFAULT ''
+        );
+    """)
+    booking_columns = {row[1] for row in db.execute("PRAGMA table_info(bookings)")}
+    if "booking_code" not in booking_columns:
+        db.execute("ALTER TABLE bookings RENAME TO bookings_legacy")
+        db.execute("""CREATE TABLE bookings (
+            booking_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            booking_code TEXT UNIQUE NOT NULL,
+            trip_id INTEGER NOT NULL REFERENCES trips(trip_id),
+            seat_no INTEGER NOT NULL,
+            passenger_name TEXT NOT NULL,
+            passenger_email TEXT NOT NULL,
+            passenger_phone TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'Confirmed',
+            created_at TEXT NOT NULL DEFAULT ''
+        )""")
+        db.execute("""INSERT INTO bookings(booking_id,booking_code,trip_id,seat_no,passenger_name,
+            passenger_email,passenger_phone,status,created_at)
+            SELECT booking_id,'BSS-LEGACY-'||booking_id,trip_id,seat_no,passenger_name,
+            passenger_email,'',status,'' FROM bookings_legacy""")
+        db.execute("DROP TABLE bookings_legacy")
+    db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS ux_active_trip_seat
+        ON bookings(trip_id,seat_no) WHERE status IN ('Pending','Confirmed')""")
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS payments (
+            payment_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            booking_id INTEGER NOT NULL REFERENCES bookings(booking_id),
+            amount REAL NOT NULL,
+            method TEXT NOT NULL,
+            status TEXT NOT NULL,
+            transaction_id TEXT NOT NULL,
+            created_at TEXT NOT NULL
         );
     """)
     count = db.execute("SELECT COUNT(*) FROM trips").fetchone()[0]
@@ -124,7 +158,57 @@ def trip_details(trip_id):
     if not trip:
         flash("That trip could not be found.", "error")
         return redirect(url_for("index"))
-    return render_template("trip.html", trip=trip)
+    booked = {row[0] for row in get_db().execute(
+        "SELECT seat_no FROM bookings WHERE trip_id = ? AND status = 'Confirmed'", (trip_id,)
+    ).fetchall()}
+    return render_template("trip.html", trip=trip, booked=booked)
+
+
+@app.post("/book/<int:trip_id>")
+def create_booking(trip_id):
+    db = get_db()
+    trip = TripRepository(db).get(trip_id)
+    if not trip:
+        flash("That trip could not be found.", "error")
+        return redirect(url_for("index"))
+    try:
+        code, paid, transaction_id = BookingService(db).submit(
+            trip=trip,
+            seat_no=int(request.form.get("seat_no", "0")),
+            name=request.form.get("passenger_name", ""),
+            email=request.form.get("passenger_email", ""),
+            phone=request.form.get("passenger_phone", ""),
+            simulated_result=request.form.get("payment_result", ""),
+        )
+    except (ValueError, sqlite3.IntegrityError) as exc:
+        db.rollback()
+        flash(str(exc) or "That seat is no longer available. Please choose another.", "error")
+        return redirect(url_for("trip_details", trip_id=trip_id))
+    if paid:
+        return redirect(url_for("ticket", booking_code=code))
+    return render_template("payment_result.html", trip=trip, paid=False,
+                           booking_code=code, transaction_id=transaction_id)
+
+
+@app.get("/ticket/<booking_code>")
+def ticket(booking_code):
+    row = get_db().execute(
+        """SELECT bk.*, t.travel_date,t.departure_time,t.arrival_time,t.fare,
+                  r.source,r.destination,r.stops,b.operator,b.registration_no,
+                  t.boarding_point,t.boarding_time
+           FROM bookings bk JOIN trips t USING(trip_id)
+           JOIN routes r USING(route_id) JOIN buses b USING(bus_id)
+           WHERE bk.booking_code = ? AND bk.status = 'Confirmed'""",
+        (booking_code,),
+    ).fetchone()
+    if not row:
+        flash("Confirmed ticket not found.", "error")
+        return redirect(url_for("index"))
+    payment = get_db().execute(
+        "SELECT transaction_id FROM payments WHERE booking_id = ? AND status = 'Successful' ORDER BY payment_id DESC LIMIT 1",
+        (row["booking_id"],),
+    ).fetchone()
+    return render_template("ticket.html", booking=row, transaction_id=payment[0] if payment else "")
 
 
 @app.route("/admin", methods=["GET", "POST"])

@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 from datetime import date
+from datetime import datetime
+import secrets
 from typing import Optional
 
 
@@ -94,3 +96,67 @@ class TripRepository:
             status=row["status"],
             booked_seats=row["booked_seats"],
         )
+
+
+@dataclass(frozen=True)
+class Booking:
+    booking_id: int
+    booking_code: str
+    trip_id: int
+    seat_no: int
+    passenger_name: str
+    passenger_email: str
+    passenger_phone: str
+    status: str
+
+
+class BookingService:
+    """Creates bookings and records simulated gateway payment outcomes."""
+
+    def __init__(self, connection):
+        self.connection = connection
+
+    def submit(self, trip: Trip, seat_no: int, name: str, email: str, phone: str,
+               simulated_result: str):
+        if seat_no < 1 or seat_no > trip.bus.capacity:
+            raise ValueError("Choose a valid seat number.")
+        if not name.strip() or not email.strip() or not phone.strip():
+            raise ValueError("Enter the passenger name, email, and phone number.")
+        if simulated_result not in {"success", "failure"}:
+            raise ValueError("Choose a payment outcome for the demo.")
+
+        db = self.connection
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            current = TripRepository(db).get(trip.trip_id)
+            if not current or current.status != "Scheduled" or current.travel_date < date.today():
+                raise ValueError("This trip is no longer available for booking.")
+            existing = db.execute(
+                "SELECT 1 FROM bookings WHERE trip_id = ? AND seat_no = ? AND status IN ('Pending','Confirmed')",
+                (trip.trip_id, seat_no),
+            ).fetchone()
+            if existing:
+                raise ValueError("That seat has just been booked. Please choose another seat.")
+
+            code = "BSS-" + datetime.now().strftime("%y%m%d") + "-" + secrets.token_hex(3).upper()
+            cursor = db.execute(
+                """INSERT INTO bookings(booking_code,trip_id,seat_no,passenger_name,passenger_email,
+                       passenger_phone,status,created_at) VALUES(?,?,?,?,?,?, 'Pending',?)""",
+                (code, trip.trip_id, seat_no, name.strip(), email.strip(), phone.strip(), datetime.now().isoformat(timespec="seconds")),
+            )
+            booking_id = cursor.lastrowid
+            paid = simulated_result == "success"
+            payment_status = "Successful" if paid else "Failed"
+            transaction_id = "SIM-" + secrets.token_hex(4).upper()
+            db.execute(
+                """INSERT INTO payments(booking_id,amount,method,status,transaction_id,created_at)
+                   VALUES(?,?,'Demo gateway',?,?,?)""",
+                (booking_id, trip.fare, payment_status, transaction_id, datetime.now().isoformat(timespec="seconds")),
+            )
+            final_status = "Confirmed" if paid else "Payment Failed"
+            db.execute("UPDATE bookings SET status = ? WHERE booking_id = ?", (final_status, booking_id))
+            db.commit()
+            return code, paid, transaction_id
+        except Exception:
+            db.rollback()
+            raise
