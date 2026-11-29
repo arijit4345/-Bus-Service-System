@@ -55,7 +55,11 @@ class MySQLDatabase:
         }
         ssl_ca = os.getenv("BSS_DB_SSL_CA")
         if ssl_ca:
-            self.config["ssl_ca"] = ssl_ca
+            self.config.update(
+                ssl_ca=ssl_ca,
+                ssl_verify_cert=True,
+                ssl_verify_identity=True,
+            )
 
     def connect(self):
         try:
