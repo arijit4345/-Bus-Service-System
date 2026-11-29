@@ -18,6 +18,10 @@
     <div class="detail-row"><span>Bus</span><strong>{{ trip.bus.operator }} <small>{{ trip.bus.registration_no
           }}</small></strong></div>
     <div class="detail-row"><span>Route stops</span><strong>{{ trip.route.stops or 'Direct route' }}</strong></div>
+    <div class="detail-row driver-update-row"><span>Latest driver update</span>{% if update %}<strong><span
+          class="status">{{ update.bus_status }}</span><small>{{ update.current_location }} · {{
+          update.update_time.strftime('%d %b, %H:%M') }}</small></strong>{% else %}<strong class="update-empty">No trip
+        update submitted yet</strong>{% endif %}</div>
   </article>
   <aside class="panel fare-panel">
     <p class="eyebrow">Choose your seat</p>

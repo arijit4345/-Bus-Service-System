@@ -164,3 +164,127 @@ class BookingService:
         except Exception:
             db.rollback()
             raise
+
+    def cancel(self, booking_code: str):
+        db = self.connection
+        db.commit()
+        db.start_transaction()
+        try:
+            booking = db.execute(
+                """SELECT bk.booking_id,bk.status,t.travel_date,t.departure_time,t.fare
+                   FROM bookings bk JOIN trips t USING(trip_id)
+                   WHERE bk.booking_code = ? FOR UPDATE""",
+                (booking_code,),
+            ).fetchone()
+            if not booking:
+                raise ValueError("Booking reference not found.")
+            if booking["status"] != "Confirmed":
+                raise ValueError("Only confirmed bookings can be cancelled.")
+
+            departure = datetime.combine(
+                booking["travel_date"] if isinstance(booking["travel_date"], date)
+                else date.fromisoformat(booking["travel_date"]),
+                datetime.strptime(booking["departure_time"], "%H:%M").time(),
+            )
+            if departure <= datetime.now():
+                raise ValueError("Cancellation is available only before the trip departs.")
+
+            payment = db.execute(
+                """SELECT payment_id FROM payments WHERE booking_id = ? AND status = 'Successful'
+                   ORDER BY payment_id DESC LIMIT 1 FOR UPDATE""",
+                (booking["booking_id"],),
+            ).fetchone()
+            if not payment:
+                raise ValueError("No successful payment was found for this booking.")
+
+            transaction_id = "SIM-RF-" + secrets.token_hex(4).upper()
+            db.execute("UPDATE bookings SET status = 'Cancelled' WHERE booking_id = ?",
+                       (booking["booking_id"],))
+            db.execute(
+                """INSERT INTO refunds(booking_id,payment_id,amount,status,transaction_id,created_at)
+                   VALUES(?,?,?,'Successful',?,?)""",
+                (booking["booking_id"], payment["payment_id"], booking["fare"],
+                 transaction_id, datetime.now()),
+            )
+            db.commit()
+            return booking["fare"], transaction_id
+        except Exception:
+            db.rollback()
+            raise
+
+
+class TripUpdateService:
+    """Validates and stores driver-submitted trip progress updates."""
+
+    STATUSES = ("On time", "Delayed", "Boarding", "Departed", "Arrived", "Service issue")
+
+    def __init__(self, connection):
+        self.connection = connection
+
+    def submit(self, trip_id: int, driver_name: str, bus_status: str, current_location: str):
+        driver_name = driver_name.strip()
+        current_location = current_location.strip()
+        if not driver_name or len(driver_name) > 120:
+            raise ValueError("Enter the driver's name (up to 120 characters).")
+        if bus_status not in self.STATUSES:
+            raise ValueError("Choose a valid bus status.")
+        if not current_location or len(current_location) > 180:
+            raise ValueError("Enter the current location (up to 180 characters).")
+        trip = self.connection.execute(
+            "SELECT status FROM trips WHERE trip_id = ?", (trip_id,)
+        ).fetchone()
+        if not trip or trip["status"] in {"Cancelled", "Completed"}:
+            raise ValueError("Choose an active trip.")
+        self.connection.execute(
+            """INSERT INTO trip_updates(trip_id,driver_name,bus_status,current_location,update_time)
+               VALUES(?,?,?,?,?)""",
+            (trip_id, driver_name, bus_status, current_location, datetime.now()),
+        )
+
+
+class OperationalReportRepository:
+    """Builds summary and trip-level data for the administrator report page."""
+
+    def __init__(self, connection):
+        self.connection = connection
+
+    def generate(self):
+        booking_summary = self.connection.execute(
+            """SELECT COUNT(*) AS total_bookings,
+                      COALESCE(SUM(CASE WHEN status='Confirmed' THEN 1 ELSE 0 END),0) AS confirmed,
+                      COALESCE(SUM(CASE WHEN status='Cancelled' THEN 1 ELSE 0 END),0) AS cancelled,
+                      COALESCE(SUM(CASE WHEN status='Payment Failed' THEN 1 ELSE 0 END),0) AS payment_failed
+               FROM bookings"""
+        ).fetchone()
+        gross_revenue = self.connection.execute(
+            "SELECT COALESCE(SUM(amount),0) AS total FROM payments WHERE status='Successful'"
+        ).fetchone()["total"]
+        refunds = self.connection.execute(
+            "SELECT COALESCE(SUM(amount),0) AS total FROM refunds WHERE status='Successful'"
+        ).fetchone()["total"]
+        summary = dict(booking_summary)
+        summary.update(
+            gross_revenue=gross_revenue,
+            refunds=refunds,
+            net_revenue=gross_revenue - refunds,
+        )
+
+        trips = self.connection.execute(
+            """SELECT t.trip_id,t.travel_date,t.departure_time,t.status,
+                      r.source,r.destination,b.operator,b.capacity,
+                      (SELECT COUNT(*) FROM bookings bk
+                       WHERE bk.trip_id=t.trip_id AND bk.status='Confirmed') AS confirmed_bookings
+               FROM trips t JOIN routes r USING(route_id) JOIN buses b USING(bus_id)
+               ORDER BY t.travel_date DESC,t.departure_time"""
+        ).fetchall()
+        updates = self.connection.execute(
+            """SELECT u.trip_id,u.driver_name,u.bus_status,u.current_location,u.update_time
+               FROM trip_updates u ORDER BY u.update_time DESC,u.update_id DESC"""
+        ).fetchall()
+        latest = {}
+        for update in updates:
+            latest.setdefault(update["trip_id"], update)
+        for trip in trips:
+            trip["latest_update"] = latest.get(trip["trip_id"])
+        return summary, trips, updates[:30]
+

@@ -1,6 +1,6 @@
 # Bus Service System prototype
 
-This is Increment 2 of the BSS prototype: a Python/Flask web app backed by MySQL, with sample route and schedule data, passenger bus search, trip details, seat selection, booking, a simulated payment gateway, and ticket generation. It also includes initial administrator entry for buses, routes, and schedules.
+This is Increment 3 of the BSS prototype: a Python/Flask web app backed by a MySQL-compatible database, with passenger search and booking, simulated payments, ticketing, cancellation/refunds, driver trip updates, operational reports, and administrator service management.
 
 ## Run locally
 

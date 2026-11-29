@@ -5,7 +5,7 @@ import mysql.connector
 from flask import Flask, flash, g, redirect, render_template, request, url_for
 
 from database import MySQLDatabase
-from models import BookingService, TripRepository
+from models import BookingService, OperationalReportRepository, TripRepository, TripUpdateService
 
 
 DATABASE = MySQLDatabase()
@@ -81,6 +81,28 @@ def init_db():
             CONSTRAINT fk_payment_booking FOREIGN KEY(booking_id) REFERENCES bookings(booking_id),
             INDEX ix_payment_booking(booking_id, status)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        CREATE TABLE IF NOT EXISTS refunds (
+            refund_id INT AUTO_INCREMENT PRIMARY KEY,
+            booking_id INT NOT NULL,
+            payment_id INT NOT NULL,
+            amount DECIMAL(10,2) NOT NULL,
+            status VARCHAR(30) NOT NULL,
+            transaction_id VARCHAR(40) NOT NULL,
+            created_at DATETIME NOT NULL,
+            CONSTRAINT fk_refund_booking FOREIGN KEY(booking_id) REFERENCES bookings(booking_id),
+            CONSTRAINT fk_refund_payment FOREIGN KEY(payment_id) REFERENCES payments(payment_id),
+            INDEX ix_refund_booking(booking_id, status)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        CREATE TABLE IF NOT EXISTS trip_updates (
+            update_id INT AUTO_INCREMENT PRIMARY KEY,
+            trip_id INT NOT NULL,
+            driver_name VARCHAR(120) NOT NULL,
+            bus_status VARCHAR(30) NOT NULL,
+            current_location VARCHAR(180) NOT NULL,
+            update_time DATETIME NOT NULL,
+            CONSTRAINT fk_trip_update_trip FOREIGN KEY(trip_id) REFERENCES trips(trip_id),
+            INDEX ix_trip_update_latest(trip_id, update_time)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     """)
     count = db.execute("SELECT COUNT(*) AS trip_count FROM trips").fetchone()["trip_count"]
     if count == 0:
@@ -147,7 +169,12 @@ def trip_details(trip_id):
     booked = {row["seat_no"] for row in get_db().execute(
         "SELECT seat_no FROM bookings WHERE trip_id = ? AND status = 'Confirmed'", (trip_id,)
     ).fetchall()}
-    return render_template("trip.html", trip=trip, booked=booked)
+    update = get_db().execute(
+        """SELECT driver_name,bus_status,current_location,update_time FROM trip_updates
+           WHERE trip_id = ? ORDER BY update_time DESC,update_id DESC LIMIT 1""",
+        (trip_id,),
+    ).fetchone()
+    return render_template("trip.html", trip=trip, booked=booked, update=update)
 
 
 @app.post("/book/<int:trip_id>")
@@ -185,7 +212,7 @@ def ticket(booking_code):
                   t.boarding_point,t.boarding_time
            FROM bookings bk JOIN trips t USING(trip_id)
            JOIN routes r USING(route_id) JOIN buses b USING(bus_id)
-           WHERE bk.booking_code = ? AND bk.status = 'Confirmed'""",
+           WHERE bk.booking_code = ? AND bk.status IN ('Confirmed','Cancelled')""",
         (booking_code,),
     ).fetchone()
     if not row:
@@ -195,8 +222,27 @@ def ticket(booking_code):
         "SELECT transaction_id FROM payments WHERE booking_id = ? AND status = 'Successful' ORDER BY payment_id DESC LIMIT 1",
         (row["booking_id"],),
     ).fetchone()
+    refund = db.execute(
+        "SELECT status,amount,transaction_id FROM refunds WHERE booking_id = ? ORDER BY refund_id DESC LIMIT 1",
+        (row["booking_id"],),
+    ).fetchone()
     return render_template("ticket.html", booking=row,
-                           transaction_id=payment["transaction_id"] if payment else "")
+                           transaction_id=payment["transaction_id"] if payment else "",
+                           refund=refund)
+
+
+@app.post("/cancel/<booking_code>")
+def cancel_booking(booking_code):
+    db = get_db()
+    try:
+        refund_amount, transaction_id = BookingService(db).cancel(booking_code)
+    except (ValueError, mysql.connector.Error) as exc:
+        db.rollback()
+        return render_template("cancellation_result.html", success=False,
+                               booking_code=booking_code, error=str(exc))
+    return render_template("cancellation_result.html", booking_code=booking_code,
+                           success=True, refund_amount=refund_amount,
+                           transaction_id=transaction_id)
 
 
 @app.route("/admin", methods=["GET", "POST"])
@@ -245,6 +291,48 @@ def admin():
                          JOIN buses b USING(bus_id) ORDER BY t.travel_date,t.departure_time""").fetchall()
     return render_template("admin.html", routes=routes, buses=buses, trips=trips,
                            today=date.today().isoformat())
+
+
+@app.route("/driver/updates", methods=["GET", "POST"])
+def driver_updates():
+    db = get_db()
+    if request.method == "POST":
+        try:
+            TripUpdateService(db).submit(
+                trip_id=int(request.form.get("trip_id", "0")),
+                driver_name=request.form.get("driver_name", ""),
+                bus_status=request.form.get("bus_status", ""),
+                current_location=request.form.get("current_location", ""),
+            )
+            db.commit()
+            flash("Trip update saved.", "success")
+        except (ValueError, mysql.connector.Error) as exc:
+            db.rollback()
+            flash(str(exc) or "The trip update could not be saved.", "error")
+        return redirect(url_for("driver_updates"))
+
+    trips = db.execute(
+        """SELECT t.trip_id,t.travel_date,t.departure_time,t.status,r.source,r.destination,b.operator
+           FROM trips t JOIN routes r USING(route_id) JOIN buses b USING(bus_id)
+           WHERE t.travel_date >= ? AND t.status NOT IN ('Cancelled','Completed')
+           ORDER BY t.travel_date,t.departure_time""",
+        (date.today(),),
+    ).fetchall()
+    updates = db.execute(
+        """SELECT u.trip_id,u.driver_name,u.bus_status,u.current_location,u.update_time,
+                  r.source,r.destination,b.operator
+           FROM trip_updates u JOIN trips t USING(trip_id)
+           JOIN routes r USING(route_id) JOIN buses b USING(bus_id)
+           ORDER BY u.update_time DESC,u.update_id DESC LIMIT 30"""
+    ).fetchall()
+    return render_template("driver_updates.html", trips=trips, updates=updates,
+                           statuses=TripUpdateService.STATUSES)
+
+
+@app.get("/admin/reports")
+def admin_reports():
+    summary, trips, updates = OperationalReportRepository(get_db()).generate()
+    return render_template("reports.html", summary=summary, trips=trips, updates=updates)
 
 
 @app.cli.command("init-db")
