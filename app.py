@@ -1,25 +1,21 @@
 from datetime import date, timedelta
-from pathlib import Path
-import sqlite3
+import os
 
+import mysql.connector
 from flask import Flask, flash, g, redirect, render_template, request, url_for
 
+from database import MySQLDatabase
 from models import BookingService, TripRepository
 
 
-BASE_DIR = Path(__file__).resolve().parent
-DATABASE = BASE_DIR / "bss.sqlite3"
-
+DATABASE = MySQLDatabase()
 app = Flask(__name__)
-app.config["SECRET_KEY"] = "bss-student-prototype-change-before-deployment"
-app.config["DATABASE"] = str(DATABASE)
+app.config["SECRET_KEY"] = os.getenv("BSS_SECRET_KEY", "development-only-change-this-key")
 
 
 def get_db():
     if "db" not in g:
-        g.db = sqlite3.connect(app.config["DATABASE"])
-        g.db.row_factory = sqlite3.Row
-        g.db.execute("PRAGMA foreign_keys = ON")
+        g.db = DATABASE.connect()
     return g.db
 
 
@@ -31,103 +27,93 @@ def close_db(_error=None):
 
 
 def init_db():
-    db = sqlite3.connect(app.config["DATABASE"])
-    db.execute("PRAGMA foreign_keys = ON")
+    db = DATABASE.connect()
     db.executescript("""
         CREATE TABLE IF NOT EXISTS routes (
-            route_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            source TEXT NOT NULL,
-            destination TEXT NOT NULL,
-            stops TEXT NOT NULL DEFAULT ''
-        );
+            route_id INT AUTO_INCREMENT PRIMARY KEY,
+            source VARCHAR(120) NOT NULL,
+            destination VARCHAR(120) NOT NULL,
+            stops TEXT NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         CREATE TABLE IF NOT EXISTS buses (
-            bus_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            registration_no TEXT NOT NULL UNIQUE,
-            operator TEXT NOT NULL,
-            capacity INTEGER NOT NULL CHECK (capacity > 0)
-        );
+            bus_id INT AUTO_INCREMENT PRIMARY KEY,
+            registration_no VARCHAR(40) NOT NULL UNIQUE,
+            operator VARCHAR(120) NOT NULL,
+            capacity INT NOT NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         CREATE TABLE IF NOT EXISTS trips (
-            trip_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            route_id INTEGER NOT NULL REFERENCES routes(route_id),
-            bus_id INTEGER NOT NULL REFERENCES buses(bus_id),
-            travel_date TEXT NOT NULL,
-            departure_time TEXT NOT NULL,
-            arrival_time TEXT NOT NULL,
-            fare REAL NOT NULL CHECK (fare >= 0),
-            boarding_point TEXT NOT NULL,
-            boarding_time TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'Scheduled'
-        );
+            trip_id INT AUTO_INCREMENT PRIMARY KEY,
+            route_id INT NOT NULL,
+            bus_id INT NOT NULL,
+            travel_date DATE NOT NULL,
+            departure_time VARCHAR(5) NOT NULL,
+            arrival_time VARCHAR(5) NOT NULL,
+            fare DECIMAL(10,2) NOT NULL,
+            boarding_point VARCHAR(180) NOT NULL,
+            boarding_time VARCHAR(5) NOT NULL,
+            status VARCHAR(30) NOT NULL DEFAULT 'Scheduled',
+            CONSTRAINT fk_trip_route FOREIGN KEY(route_id) REFERENCES routes(route_id),
+            CONSTRAINT fk_trip_bus FOREIGN KEY(bus_id) REFERENCES buses(bus_id),
+            INDEX ix_trip_search(route_id, travel_date, status)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         CREATE TABLE IF NOT EXISTS bookings (
-            booking_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            booking_code TEXT UNIQUE,
-            trip_id INTEGER NOT NULL REFERENCES trips(trip_id),
-            seat_no INTEGER NOT NULL,
-            passenger_name TEXT NOT NULL,
-            passenger_email TEXT NOT NULL,
-            passenger_phone TEXT NOT NULL DEFAULT '',
-            status TEXT NOT NULL DEFAULT 'Confirmed',
-            created_at TEXT NOT NULL DEFAULT ''
-        );
-    """)
-    booking_columns = {row[1] for row in db.execute("PRAGMA table_info(bookings)")}
-    if "booking_code" not in booking_columns:
-        db.execute("ALTER TABLE bookings RENAME TO bookings_legacy")
-        db.execute("""CREATE TABLE bookings (
-            booking_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            booking_code TEXT UNIQUE NOT NULL,
-            trip_id INTEGER NOT NULL REFERENCES trips(trip_id),
-            seat_no INTEGER NOT NULL,
-            passenger_name TEXT NOT NULL,
-            passenger_email TEXT NOT NULL,
-            passenger_phone TEXT NOT NULL DEFAULT '',
-            status TEXT NOT NULL DEFAULT 'Confirmed',
-            created_at TEXT NOT NULL DEFAULT ''
-        )""")
-        db.execute("""INSERT INTO bookings(booking_id,booking_code,trip_id,seat_no,passenger_name,
-            passenger_email,passenger_phone,status,created_at)
-            SELECT booking_id,'BSS-LEGACY-'||booking_id,trip_id,seat_no,passenger_name,
-            passenger_email,'',status,'' FROM bookings_legacy""")
-        db.execute("DROP TABLE bookings_legacy")
-    db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS ux_active_trip_seat
-        ON bookings(trip_id,seat_no) WHERE status IN ('Pending','Confirmed')""")
-    db.executescript("""
+            booking_id INT AUTO_INCREMENT PRIMARY KEY,
+            booking_code VARCHAR(32) NOT NULL UNIQUE,
+            trip_id INT NOT NULL,
+            seat_no INT NOT NULL,
+            passenger_name VARCHAR(120) NOT NULL,
+            passenger_email VARCHAR(254) NOT NULL,
+            passenger_phone VARCHAR(30) NOT NULL,
+            status VARCHAR(30) NOT NULL DEFAULT 'Pending',
+            created_at DATETIME NOT NULL,
+            CONSTRAINT fk_booking_trip FOREIGN KEY(trip_id) REFERENCES trips(trip_id),
+            INDEX ix_booking_trip_status(trip_id, status),
+            INDEX ix_booking_seat(trip_id, seat_no)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         CREATE TABLE IF NOT EXISTS payments (
-            payment_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            booking_id INTEGER NOT NULL REFERENCES bookings(booking_id),
-            amount REAL NOT NULL,
-            method TEXT NOT NULL,
-            status TEXT NOT NULL,
-            transaction_id TEXT NOT NULL,
-            created_at TEXT NOT NULL
-        );
+            payment_id INT AUTO_INCREMENT PRIMARY KEY,
+            booking_id INT NOT NULL,
+            amount DECIMAL(10,2) NOT NULL,
+            method VARCHAR(40) NOT NULL,
+            status VARCHAR(30) NOT NULL,
+            transaction_id VARCHAR(40) NOT NULL,
+            created_at DATETIME NOT NULL,
+            CONSTRAINT fk_payment_booking FOREIGN KEY(booking_id) REFERENCES bookings(booking_id),
+            INDEX ix_payment_booking(booking_id, status)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     """)
-    count = db.execute("SELECT COUNT(*) FROM trips").fetchone()[0]
+    count = db.execute("SELECT COUNT(*) AS trip_count FROM trips").fetchone()["trip_count"]
     if count == 0:
         today = date.today()
-        routes = [
-            ("Kolkata", "Durgapur", "Bardhaman, Panagarh"),
-            ("Kolkata", "Siliguri", "Krishnanagar, Berhampore, Malda"),
-            ("Durgapur", "Kolkata", "Panagarh, Bardhaman"),
-        ]
-        db.executemany("INSERT INTO routes(source,destination,stops) VALUES(?,?,?)", routes)
-        buses = [
-            ("WB-19A-4101", "North Bengal Express", 24),
-            ("WB-19B-2280", "GreenLine Coaches", 28),
-            ("WB-39C-9007", "CityLink Travels", 20),
-        ]
-        db.executemany("INSERT INTO buses(registration_no,operator,capacity) VALUES(?,?,?)", buses)
-        route_ids = [row[0] for row in db.execute("SELECT route_id FROM routes ORDER BY route_id")]
-        bus_ids = [row[0] for row in db.execute("SELECT bus_id FROM buses ORDER BY bus_id")]
-        trips = [
-            (route_ids[0], bus_ids[0], (today + timedelta(days=1)).isoformat(), "06:30", "10:15", 420, "Esplanade Bus Stand", "06:00", "Scheduled"),
-            (route_ids[0], bus_ids[1], (today + timedelta(days=1)).isoformat(), "09:00", "12:45", 390, "Babughat Bus Stand", "08:30", "Scheduled"),
-            (route_ids[1], bus_ids[1], (today + timedelta(days=2)).isoformat(), "20:15", "07:30", 950, "Esplanade Bus Stand", "19:45", "Scheduled"),
-            (route_ids[2], bus_ids[2], (today + timedelta(days=1)).isoformat(), "15:00", "18:45", 410, "Durgapur City Centre", "14:30", "Scheduled"),
-        ]
-        db.executemany("""INSERT INTO trips(route_id,bus_id,travel_date,departure_time,
-            arrival_time,fare,boarding_point,boarding_time,status) VALUES(?,?,?,?,?,?,?,?,?)""", trips)
-        db.commit()
+        db.executemany(
+            "INSERT INTO routes(source,destination,stops) VALUES(?,?,?)",
+            [
+                ("Kolkata", "Durgapur", "Bardhaman, Panagarh"),
+                ("Kolkata", "Siliguri", "Krishnanagar, Berhampore, Malda"),
+                ("Durgapur", "Kolkata", "Panagarh, Bardhaman"),
+            ],
+        )
+        db.executemany(
+            "INSERT INTO buses(registration_no,operator,capacity) VALUES(?,?,?)",
+            [
+                ("WB-19A-4101", "North Bengal Express", 24),
+                ("WB-19B-2280", "GreenLine Coaches", 28),
+                ("WB-39C-9007", "CityLink Travels", 20),
+            ],
+        )
+        route_ids = [row["route_id"] for row in db.execute("SELECT route_id FROM routes ORDER BY route_id").fetchall()]
+        bus_ids = [row["bus_id"] for row in db.execute("SELECT bus_id FROM buses ORDER BY bus_id").fetchall()]
+        db.executemany(
+            """INSERT INTO trips(route_id,bus_id,travel_date,departure_time,arrival_time,
+               fare,boarding_point,boarding_time,status) VALUES(?,?,?,?,?,?,?,?,?)""",
+            [
+                (route_ids[0], bus_ids[0], today + timedelta(days=1), "06:30", "10:15", 420, "Esplanade Bus Stand", "06:00", "Scheduled"),
+                (route_ids[0], bus_ids[1], today + timedelta(days=1), "09:00", "12:45", 390, "Babughat Bus Stand", "08:30", "Scheduled"),
+                (route_ids[1], bus_ids[1], today + timedelta(days=2), "20:15", "07:30", 950, "Esplanade Bus Stand", "19:45", "Scheduled"),
+                (route_ids[2], bus_ids[2], today + timedelta(days=1), "15:00", "18:45", 410, "Durgapur City Centre", "14:30", "Scheduled"),
+            ],
+        )
+    db.commit()
     db.close()
 
 
@@ -158,7 +144,7 @@ def trip_details(trip_id):
     if not trip:
         flash("That trip could not be found.", "error")
         return redirect(url_for("index"))
-    booked = {row[0] for row in get_db().execute(
+    booked = {row["seat_no"] for row in get_db().execute(
         "SELECT seat_no FROM bookings WHERE trip_id = ? AND status = 'Confirmed'", (trip_id,)
     ).fetchall()}
     return render_template("trip.html", trip=trip, booked=booked)
@@ -180,7 +166,7 @@ def create_booking(trip_id):
             phone=request.form.get("passenger_phone", ""),
             simulated_result=request.form.get("payment_result", ""),
         )
-    except (ValueError, sqlite3.IntegrityError) as exc:
+    except (ValueError, mysql.connector.Error) as exc:
         db.rollback()
         flash(str(exc) or "That seat is no longer available. Please choose another.", "error")
         return redirect(url_for("trip_details", trip_id=trip_id))
@@ -192,7 +178,8 @@ def create_booking(trip_id):
 
 @app.get("/ticket/<booking_code>")
 def ticket(booking_code):
-    row = get_db().execute(
+    db = get_db()
+    row = db.execute(
         """SELECT bk.*, t.travel_date,t.departure_time,t.arrival_time,t.fare,
                   r.source,r.destination,r.stops,b.operator,b.registration_no,
                   t.boarding_point,t.boarding_time
@@ -204,11 +191,12 @@ def ticket(booking_code):
     if not row:
         flash("Confirmed ticket not found.", "error")
         return redirect(url_for("index"))
-    payment = get_db().execute(
+    payment = db.execute(
         "SELECT transaction_id FROM payments WHERE booking_id = ? AND status = 'Successful' ORDER BY payment_id DESC LIMIT 1",
         (row["booking_id"],),
     ).fetchone()
-    return render_template("ticket.html", booking=row, transaction_id=payment[0] if payment else "")
+    return render_template("ticket.html", booking=row,
+                           transaction_id=payment["transaction_id"] if payment else "")
 
 
 @app.route("/admin", methods=["GET", "POST"])
@@ -245,7 +233,7 @@ def admin():
                 raise ValueError("Choose a valid management action.")
             db.commit()
             flash("Record added successfully.", "success")
-        except (ValueError, sqlite3.IntegrityError) as exc:
+        except (ValueError, mysql.connector.Error) as exc:
             db.rollback()
             flash(str(exc) or "The record could not be saved; check for duplicates.", "error")
         return redirect(url_for("admin"))
@@ -262,7 +250,7 @@ def admin():
 @app.cli.command("init-db")
 def init_db_command():
     init_db()
-    print(f"Initialized demo database: {DATABASE}")
+    print("Initialized the Bus Service System MySQL schema and demo data.")
 
 
 init_db()

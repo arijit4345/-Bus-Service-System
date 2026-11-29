@@ -1,27 +1,34 @@
 <!doctype html>
 <html lang="en">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f8f6">
+  <meta name="description" content="Search bus trips, compare fares, and check seat availability.">
   <title>{% block title %}Bus Service System{% endblock %}</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
+
 <body>
   <header class="topbar">
-    <a class="brand" href="{{ url_for('index') }}"><span class="brand-mark">B</span><span>Bus Service <b>System</b></span></a>
+    <a class="brand" href="{{ url_for('index') }}"><span class="brand-mark">B</span><span>Bus Service
+        <b>System</b></span></a>
     <nav aria-label="Main navigation">
-      <a href="{{ url_for('index') }}">Find a bus</a>
-      <a href="{{ url_for('admin') }}">Manage services</a>
+      <a href="{{ url_for('index') }}" {% if request.endpoint=='index' %}aria-current="page" {% endif %}>Find a bus</a>
+      <a href="{{ url_for('admin') }}" {% if request.endpoint=='admin' %}aria-current="page" {% endif %}>Manage
+        services</a>
     </nav>
   </header>
   <main class="page">
     {% with messages = get_flashed_messages(with_categories=true) %}
-      {% if messages %}<div class="messages" aria-live="polite">
-        {% for category, message in messages %}<div class="message {{ category }}">{{ message }}</div>{% endfor %}
-      </div>{% endif %}
+    {% if messages %}<div class="messages" aria-live="polite">
+      {% for category, message in messages %}<div class="message {{ category }}">{{ message }}</div>{% endfor %}
+    </div>{% endif %}
     {% endwith %}
     {% block content %}{% endblock %}
   </main>
   <footer class="footer">Academic prototype · Sample schedules and fares for demonstration</footer>
 </body>
+
 </html>

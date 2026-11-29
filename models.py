@@ -1,8 +1,7 @@
 """Domain objects and read operations for the Bus Service System prototype."""
 
 from dataclasses import dataclass
-from datetime import date
-from datetime import datetime
+from datetime import date, datetime
 import secrets
 from typing import Optional
 
@@ -87,7 +86,8 @@ class TripRepository:
             trip_id=row["trip_id"],
             route=Route(row["route_id"], row["source"], row["destination"], row["stops"]),
             bus=Bus(row["bus_id"], row["registration_no"], row["operator"], row["capacity"]),
-            travel_date=date.fromisoformat(row["travel_date"]),
+            travel_date=(row["travel_date"] if isinstance(row["travel_date"], date)
+                         else date.fromisoformat(row["travel_date"])),
             departure_time=row["departure_time"],
             arrival_time=row["arrival_time"],
             fare=row["fare"],
@@ -126,8 +126,12 @@ class BookingService:
             raise ValueError("Choose a payment outcome for the demo.")
 
         db = self.connection
-        db.execute("BEGIN IMMEDIATE")
+        # End the request's earlier read transaction before starting the booking transaction.
+        db.commit()
+        db.start_transaction()
         try:
+            # Lock the trip row so two simultaneous requests cannot book the same seat.
+            db.execute("SELECT trip_id FROM trips WHERE trip_id = ? FOR UPDATE", (trip.trip_id,)).fetchone()
             current = TripRepository(db).get(trip.trip_id)
             if not current or current.status != "Scheduled" or current.travel_date < date.today():
                 raise ValueError("This trip is no longer available for booking.")
@@ -142,7 +146,7 @@ class BookingService:
             cursor = db.execute(
                 """INSERT INTO bookings(booking_code,trip_id,seat_no,passenger_name,passenger_email,
                        passenger_phone,status,created_at) VALUES(?,?,?,?,?,?, 'Pending',?)""",
-                (code, trip.trip_id, seat_no, name.strip(), email.strip(), phone.strip(), datetime.now().isoformat(timespec="seconds")),
+                (code, trip.trip_id, seat_no, name.strip(), email.strip(), phone.strip(), datetime.now()),
             )
             booking_id = cursor.lastrowid
             paid = simulated_result == "success"
@@ -151,7 +155,7 @@ class BookingService:
             db.execute(
                 """INSERT INTO payments(booking_id,amount,method,status,transaction_id,created_at)
                    VALUES(?,?,'Demo gateway',?,?,?)""",
-                (booking_id, trip.fare, payment_status, transaction_id, datetime.now().isoformat(timespec="seconds")),
+                (booking_id, trip.fare, payment_status, transaction_id, datetime.now()),
             )
             final_status = "Confirmed" if paid else "Payment Failed"
             db.execute("UPDATE bookings SET status = ? WHERE booking_id = ?", (final_status, booking_id))
