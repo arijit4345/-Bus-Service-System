@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Passenger sign up · Bus Service System{% endblock %}
+{% block content %}
+<section class="auth-page">
+  <article class="panel auth-card">
+    <p class="eyebrow">Passenger account</p><h1>Create an account</h1>
+    <p class="auth-intro">Your profile details will be used for your bookings and tickets.</p>
+    <form method="post" class="stack-form">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <label>Full name<input name="name" autocomplete="name" maxlength="120" required></label>
+      <label>Email<input type="email" name="email" autocomplete="email" maxlength="254" required></label>
+      <label>Phone<input type="tel" name="phone" autocomplete="tel" maxlength="30" required></label>
+      <label>Password<input type="password" name="password" autocomplete="new-password" minlength="8" required><small>Use at least 8 characters.</small></label>
+      <button class="button primary" type="submit">Create passenger account</button>
+    </form>
+    <p class="auth-links">Already registered? <a href="{{ url_for('login') }}">Sign in</a></p>
+  </article>
+</section>
+{% endblock %}

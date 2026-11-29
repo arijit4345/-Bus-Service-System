@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 import secrets
 from typing import Optional
+from werkzeug.security import check_password_hash, generate_password_hash
 
 
 @dataclass(frozen=True)
@@ -51,8 +52,8 @@ class TripRepository:
         sql = """
             SELECT t.*, r.source, r.destination, r.stops,
                    b.registration_no, b.operator, b.capacity,
-                   (SELECT COUNT(*) FROM bookings bk
-                    WHERE bk.trip_id = t.trip_id AND bk.status = 'Confirmed') AS booked_seats
+                   (SELECT COUNT(*) FROM booking_seats bs JOIN bookings bk USING(booking_id)
+                    WHERE bs.trip_id = t.trip_id AND bk.status = 'Confirmed') AS booked_seats
             FROM trips t
             JOIN routes r ON r.route_id = t.route_id
             JOIN buses b ON b.bus_id = t.bus_id
@@ -72,8 +73,8 @@ class TripRepository:
         row = self.connection.execute(
             """SELECT t.*, r.source, r.destination, r.stops,
                       b.registration_no, b.operator, b.capacity,
-                      (SELECT COUNT(*) FROM bookings bk
-                       WHERE bk.trip_id = t.trip_id AND bk.status = 'Confirmed') AS booked_seats
+                      (SELECT COUNT(*) FROM booking_seats bs JOIN bookings bk USING(booking_id)
+                       WHERE bs.trip_id = t.trip_id AND bk.status = 'Confirmed') AS booked_seats
                FROM trips t JOIN routes r ON r.route_id = t.route_id
                JOIN buses b ON b.bus_id = t.bus_id WHERE t.trip_id = ?""",
             (trip_id,),
@@ -110,18 +111,69 @@ class Booking:
     status: str
 
 
+class AccountService:
+    """Creates and authenticates role-specific application accounts."""
+
+    ROLES = {"passenger", "driver", "admin"}
+
+    def __init__(self, connection):
+        self.connection = connection
+
+    def create_user(self, name: str, email: str, phone: str, password: str, role: str):
+        name, email, phone = name.strip(), email.strip().lower(), phone.strip()
+        if not name or len(name) > 120:
+            raise ValueError("Enter a name up to 120 characters.")
+        if not email or len(email) > 254 or "@" not in email:
+            raise ValueError("Enter a valid email address.")
+        if role not in self.ROLES:
+            raise ValueError("Choose a valid account role.")
+        if role == "passenger" and not phone:
+            raise ValueError("Enter a phone number for the passenger account.")
+        if len(password) < 8:
+            raise ValueError("Password must be at least 8 characters long.")
+        exists = self.connection.execute("SELECT user_id FROM users WHERE email = ?", (email,)).fetchone()
+        if exists:
+            raise ValueError("An account with that email already exists.")
+        self.connection.execute(
+            """INSERT INTO users(name,email,phone,password_hash,role,is_active,created_at)
+               VALUES(?,?,?,?,?,1,?)""",
+            (name, email, phone, generate_password_hash(password), role, datetime.now()),
+        )
+
+    def authenticate(self, email: str, password: str, role: str):
+        if role not in self.ROLES:
+            return None
+        user = self.connection.execute(
+            """SELECT user_id,name,email,phone,password_hash,role FROM users
+               WHERE email = ? AND role = ? AND is_active = 1""",
+            (email.strip().lower(), role),
+        ).fetchone()
+        if user and check_password_hash(user["password_hash"], password):
+            return user
+        return None
+
+
 class BookingService:
     """Creates bookings and records simulated gateway payment outcomes."""
 
     def __init__(self, connection):
         self.connection = connection
 
-    def submit(self, trip: Trip, seat_no: int, name: str, email: str, phone: str,
+    def submit(self, trip: Trip, seat_nos: list, name: str, email: str, phone: str,
                simulated_result: str):
-        if seat_no < 1 or seat_no > trip.bus.capacity:
-            raise ValueError("Choose a valid seat number.")
+        try:
+            requested_seats = [int(seat_no) for seat_no in seat_nos]
+        except (TypeError, ValueError):
+            raise ValueError("Choose one or more valid seats.")
+        if not requested_seats:
+            raise ValueError("Choose at least one seat.")
+        if len(set(requested_seats)) != len(requested_seats):
+            raise ValueError("A seat can only be selected once.")
+        if any(seat_no < 1 or seat_no > trip.bus.capacity for seat_no in requested_seats):
+            raise ValueError("Choose valid seat numbers for this bus.")
+        requested_seats.sort()
         if not name.strip() or not email.strip() or not phone.strip():
-            raise ValueError("Enter the passenger name, email, and phone number.")
+            raise ValueError("Your passenger profile needs a name, email, and phone number.")
         if simulated_result not in {"success", "failure"}:
             raise ValueError("Choose a payment outcome for the demo.")
 
@@ -135,32 +187,41 @@ class BookingService:
             current = TripRepository(db).get(trip.trip_id)
             if not current or current.status != "Scheduled" or current.travel_date < date.today():
                 raise ValueError("This trip is no longer available for booking.")
+            placeholders = ",".join("?" for _ in requested_seats)
             existing = db.execute(
-                "SELECT 1 FROM bookings WHERE trip_id = ? AND seat_no = ? AND status IN ('Pending','Confirmed')",
-                (trip.trip_id, seat_no),
-            ).fetchone()
+                f"""SELECT bs.seat_no FROM booking_seats bs JOIN bookings bk USING(booking_id)
+                    WHERE bs.trip_id = ? AND bs.seat_no IN ({placeholders})
+                      AND bk.status IN ('Pending','Confirmed')""",
+                [trip.trip_id, *requested_seats],
+            ).fetchall()
             if existing:
-                raise ValueError("That seat has just been booked. Please choose another seat.")
+                occupied = ", ".join(str(row["seat_no"]) for row in existing)
+                raise ValueError(f"Seat(s) {occupied} were just booked. Please select again.")
 
             code = "BSS-" + datetime.now().strftime("%y%m%d") + "-" + secrets.token_hex(3).upper()
+            total_amount = trip.fare * len(requested_seats)
             cursor = db.execute(
                 """INSERT INTO bookings(booking_code,trip_id,seat_no,passenger_name,passenger_email,
                        passenger_phone,status,created_at) VALUES(?,?,?,?,?,?, 'Pending',?)""",
-                (code, trip.trip_id, seat_no, name.strip(), email.strip(), phone.strip(), datetime.now()),
+                (code, trip.trip_id, requested_seats[0], name.strip(), email.strip(), phone.strip(), datetime.now()),
             )
             booking_id = cursor.lastrowid
+            db.executemany(
+                "INSERT INTO booking_seats(booking_id,trip_id,seat_no) VALUES(?,?,?)",
+                [(booking_id, trip.trip_id, seat_no) for seat_no in requested_seats],
+            )
             paid = simulated_result == "success"
             payment_status = "Successful" if paid else "Failed"
             transaction_id = "SIM-" + secrets.token_hex(4).upper()
             db.execute(
                 """INSERT INTO payments(booking_id,amount,method,status,transaction_id,created_at)
                    VALUES(?,?,'Demo gateway',?,?,?)""",
-                (booking_id, trip.fare, payment_status, transaction_id, datetime.now()),
+                (booking_id, total_amount, payment_status, transaction_id, datetime.now()),
             )
             final_status = "Confirmed" if paid else "Payment Failed"
             db.execute("UPDATE bookings SET status = ? WHERE booking_id = ?", (final_status, booking_id))
             db.commit()
-            return code, paid, transaction_id
+            return code, paid, transaction_id, total_amount
         except Exception:
             db.rollback()
             raise
@@ -190,7 +251,7 @@ class BookingService:
                 raise ValueError("Cancellation is available only before the trip departs.")
 
             payment = db.execute(
-                """SELECT payment_id FROM payments WHERE booking_id = ? AND status = 'Successful'
+                """SELECT payment_id,amount FROM payments WHERE booking_id = ? AND status = 'Successful'
                    ORDER BY payment_id DESC LIMIT 1 FOR UPDATE""",
                 (booking["booking_id"],),
             ).fetchone()
@@ -203,11 +264,11 @@ class BookingService:
             db.execute(
                 """INSERT INTO refunds(booking_id,payment_id,amount,status,transaction_id,created_at)
                    VALUES(?,?,?,'Successful',?,?)""",
-                (booking["booking_id"], payment["payment_id"], booking["fare"],
+                (booking["booking_id"], payment["payment_id"], payment["amount"],
                  transaction_id, datetime.now()),
             )
             db.commit()
-            return booking["fare"], transaction_id
+            return payment["amount"], transaction_id
         except Exception:
             db.rollback()
             raise
@@ -272,8 +333,8 @@ class OperationalReportRepository:
         trips = self.connection.execute(
             """SELECT t.trip_id,t.travel_date,t.departure_time,t.status,
                       r.source,r.destination,b.operator,b.capacity,
-                      (SELECT COUNT(*) FROM bookings bk
-                       WHERE bk.trip_id=t.trip_id AND bk.status='Confirmed') AS confirmed_bookings
+                      (SELECT COUNT(*) FROM booking_seats bs JOIN bookings bk USING(booking_id)
+                       WHERE bs.trip_id=t.trip_id AND bk.status='Confirmed') AS confirmed_bookings
                FROM trips t JOIN routes r USING(route_id) JOIN buses b USING(bus_id)
                ORDER BY t.travel_date DESC,t.departure_time"""
         ).fetchall()

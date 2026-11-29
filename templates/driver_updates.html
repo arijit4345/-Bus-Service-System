@@ -2,86 +2,43 @@
 {% block title %}Driver updates · Bus Service System{% endblock %}
 {% block content %}
 <section class="detail-heading admin-heading">
-    <p class="eyebrow">Driver workspace · Demo access</p>
-    <h1>Submit a trip update</h1>
-    <p>Share the bus status and current location for an upcoming scheduled trip.</p>
+  <p class="eyebrow">Driver workspace · Demo access</p>
+  <h1>Submit a trip update</h1>
+  <p>Share the bus status and current location for an upcoming scheduled trip.</p>
 </section>
 
 <section class="detail-grid driver-layout">
-    <article class="panel form-panel">
-        <h2>Trip progress</h2>
-        {% if trips %}
-        <form method="post" class="stack-form">
-            <label>Scheduled trip<select name="trip_id" required>
-                    {% for trip in trips %}<option value="{{ trip.trip_id }}">{{ trip.travel_date.strftime('%d %b %Y')
-                        }} · {{
-                        trip.departure_time }} · {{ trip.source }} → {{ trip.destination }} · {{ trip.operator }}
-                    </option>{% endfor
-                    %}
-                </select></label>
-            <label>Driver name<input name="driver_name" maxlength="120" autocomplete="name" required></label>
-            <label>Bus status<select name="bus_status" required>
-                    {% for status in statuses %}<option value="{{ status }}">{{ status }}</option>{% endfor %}
-                </select></label>
-            <label>Current location<input name="current_location" maxlength="180" placeholder="e.g. Bardhaman bypass"
-                    required></label>
-            <button class="button primary" type="submit">Submit update <span>→</span></button>
-        </form>
-        {% else %}<div class="empty-state compact-empty">
-            <div>
-                <h3>No upcoming trips</h3>
-                <p>There are no scheduled trips available for driver updates.</p>
-            </div>
-        </div>{% endif %}
-        <p class="demo-note driver-note">Demo access is open for this academic prototype; no driver login is required.
-        </p>
-    </article>
+  <article class="panel form-panel">
+    <h2>Trip progress</h2>
+    {% if trips %}
+    <form method="post" class="stack-form">
+      <label>Scheduled trip<select name="trip_id" required>
+        {% for trip in trips %}<option value="{{ trip.trip_id }}">{{ trip.travel_date.strftime('%d %b %Y') }} · {{ trip.departure_time }} · {{ trip.source }} → {{ trip.destination }} · {{ trip.operator }}</option>{% endfor %}
+      </select></label>
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}"><p class="driver-account-note">Signed in as <strong>{{ current_user.name }}</strong></p>
+      <label>Bus status<select name="bus_status" required>
+        {% for status in statuses %}<option value="{{ status }}">{{ status }}</option>{% endfor %}
+      </select></label>
+      <label>Current location<input name="current_location" maxlength="180" placeholder="e.g. Bardhaman bypass" required></label>
+      <button class="button primary" type="submit">Submit update <span>→</span></button>
+    </form>
+    {% else %}<div class="empty-state compact-empty"><div><h3>No upcoming trips</h3><p>There are no scheduled trips available for driver updates.</p></div></div>{% endif %}
+    <p class="demo-note driver-note">Driver updates are available to signed-in driver accounts. Administrators create staff accounts.</p>
+  </article>
 
-    <article class="panel update-guide">
-        <p class="eyebrow">Update flow</p>
-        <h2>Keep passengers informed</h2>
-        <p>Each submission is stored with its time. The newest update appears on the corresponding trip details page and
-            in
-            the administrator report.</p>
-        <div class="detail-row"><span>Available statuses</span><strong>On time · Delayed · Boarding · Departed · Arrived
-                ·
-                Service issue</strong></div>
-    </article>
+  <article class="panel update-guide">
+    <p class="eyebrow">Update flow</p>
+    <h2>Keep passengers informed</h2>
+    <p>Each submission is stored with its time. The newest update appears on the corresponding trip details page and in the administrator report.</p>
+    <div class="detail-row"><span>Available statuses</span><strong>On time · Delayed · Boarding · Departed · Arrived · Service issue</strong></div>
+  </article>
 </section>
 
 <section class="admin-table-section">
-    <div class="section-heading">
-        <div>
-            <p class="eyebrow">Recent activity</p>
-            <h2>Submitted trip updates</h2>
-        </div><span class="result-count">{{ updates|length }} updates</span>
-    </div>
-    <div class="table-wrap">
-        <table>
-            <thead>
-                <tr>
-                    <th>Updated</th>
-                    <th>Trip</th>
-                    <th>Bus</th>
-                    <th>Driver</th>
-                    <th>Status</th>
-                    <th>Location</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for update in updates %}<tr>
-                    <td>{{ update.update_time.strftime('%d %b %Y, %H:%M') }}</td>
-                    <td>{{ update.source }} → {{ update.destination }}</td>
-                    <td>{{ update.operator }}</td>
-                    <td>{{ update.driver_name }}</td>
-                    <td><span class="status">{{ update.bus_status }}</span></td>
-                    <td>{{ update.current_location }}</td>
-                </tr>
-                {% else %}<tr>
-                    <td colspan="6">No driver updates submitted yet.</td>
-                </tr>{% endfor %}
-            </tbody>
-        </table>
-    </div>
+  <div class="section-heading"><div><p class="eyebrow">Recent activity</p><h2>Submitted trip updates</h2></div><span class="result-count">{{ updates|length }} updates</span></div>
+  <div class="table-wrap"><table><thead><tr><th>Updated</th><th>Trip</th><th>Bus</th><th>Driver</th><th>Status</th><th>Location</th></tr></thead><tbody>
+    {% for update in updates %}<tr><td>{{ update.update_time.strftime('%d %b %Y, %H:%M') }}</td><td>{{ update.source }} → {{ update.destination }}</td><td>{{ update.operator }}</td><td>{{ update.driver_name }}</td><td><span class="status">{{ update.bus_status }}</span></td><td>{{ update.current_location }}</td></tr>
+    {% else %}<tr><td colspan="6">No driver updates submitted yet.</td></tr>{% endfor %}
+  </tbody></table></div>
 </section>
 {% endblock %}

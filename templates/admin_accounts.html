@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block title %}Manage accounts · Bus Service System{% endblock %}
+{% block content %}
+<a class="back-link" href="{{ url_for('admin') }}">← Back to services</a>
+<section class="detail-heading admin-heading"><p class="eyebrow">Administrator workspace</p><h1>Manage staff accounts</h1><p>Create sign-in accounts for drivers and other administrators.</p></section>
+<section class="detail-grid account-layout">
+  <article class="panel form-panel"><h2>Create a staff account</h2>
+    <form method="post" class="stack-form">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <label>Account role<select name="role" required><option value="driver">Driver</option><option value="admin">Administrator / Manager</option></select></label>
+      <label>Full name<input name="name" maxlength="120" required></label>
+      <label>Email<input type="email" name="email" maxlength="254" required></label>
+      <label>Phone<input type="tel" name="phone" maxlength="30"></label>
+      <label>Initial password<input type="password" name="password" minlength="8" autocomplete="new-password" required><small>Share this privately; the user can sign in with this password.</small></label>
+      <button class="button primary" type="submit">Create staff account</button>
+    </form>
+  </article>
+  <article class="panel form-panel staff-list-panel"><h2>Drivers and administrators</h2>
+    {% if users %}<div class="staff-list">{% for user in users %}<div class="staff-row"><div><strong>{{ user.name }}</strong><small>{{ user.email }}</small></div><span class="status">{{ 'Admin / Manager' if user.role == 'admin' else 'Driver' }}</span></div>{% endfor %}</div>
+    {% else %}<p class="muted-inline">No staff accounts created yet.</p>{% endif %}
+  </article>
+</section>
+{% endblock %}

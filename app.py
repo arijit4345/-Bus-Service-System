@@ -1,16 +1,24 @@
 from datetime import date, timedelta
+from functools import wraps
 import os
+import secrets
+import hmac
 
 import mysql.connector
-from flask import Flask, flash, g, redirect, render_template, request, url_for
+from flask import Flask, abort, flash, g, redirect, render_template, request, session, url_for
 
 from database import MySQLDatabase
-from models import BookingService, OperationalReportRepository, TripRepository, TripUpdateService
+from models import AccountService, BookingService, OperationalReportRepository, TripRepository, TripUpdateService
 
 
 DATABASE = MySQLDatabase()
 app = Flask(__name__)
 app.config["SECRET_KEY"] = os.getenv("BSS_SECRET_KEY", "development-only-change-this-key")
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=bool(os.getenv("RENDER")),
+)
 
 
 def get_db():
@@ -24,6 +32,50 @@ def close_db(_error=None):
     db = g.pop("db", None)
     if db is not None:
         db.close()
+
+
+def role_required(*roles):
+    def decorate(view):
+        @wraps(view)
+        def wrapped(*args, **kwargs):
+            if not getattr(g, "current_user", None):
+                flash("Please sign in to continue.", "info")
+                return redirect(url_for("login"))
+            if roles and g.current_user["role"] not in roles:
+                flash("Your account does not have access to that page.", "error")
+                return redirect(url_for("index"))
+            return view(*args, **kwargs)
+        return wrapped
+    return decorate
+
+
+@app.before_request
+def load_current_user_and_check_csrf():
+    g.current_user = None
+    if request.endpoint == "static":
+        return
+    user_id = session.get("user_id")
+    if user_id:
+        g.current_user = get_db().execute(
+            "SELECT user_id,name,email,phone,role FROM users WHERE user_id=? AND is_active=1",
+            (user_id,),
+        ).fetchone()
+        if not g.current_user:
+            session.clear()
+    if request.method == "POST":
+        provided = request.form.get("_csrf_token", "")
+        expected = session.get("_csrf_token", "")
+        if not expected or not hmac.compare_digest(provided, expected):
+            abort(400, description="The form expired. Refresh the page and try again.")
+
+
+@app.context_processor
+def expose_template_helpers():
+    def csrf_token():
+        if "_csrf_token" not in session:
+            session["_csrf_token"] = secrets.token_urlsafe(32)
+        return session["_csrf_token"]
+    return {"csrf_token": csrf_token}
 
 
 def init_db():
@@ -56,6 +108,17 @@ def init_db():
             CONSTRAINT fk_trip_bus FOREIGN KEY(bus_id) REFERENCES buses(bus_id),
             INDEX ix_trip_search(route_id, travel_date, status)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        CREATE TABLE IF NOT EXISTS users (
+            user_id INT AUTO_INCREMENT PRIMARY KEY,
+            name VARCHAR(120) NOT NULL,
+            email VARCHAR(254) NOT NULL UNIQUE,
+            phone VARCHAR(30) NOT NULL DEFAULT '',
+            password_hash VARCHAR(255) NOT NULL,
+            role VARCHAR(20) NOT NULL,
+            is_active TINYINT NOT NULL DEFAULT 1,
+            created_at DATETIME NOT NULL,
+            INDEX ix_users_role(role,is_active)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         CREATE TABLE IF NOT EXISTS bookings (
             booking_id INT AUTO_INCREMENT PRIMARY KEY,
             booking_code VARCHAR(32) NOT NULL UNIQUE,
@@ -69,6 +132,16 @@ def init_db():
             CONSTRAINT fk_booking_trip FOREIGN KEY(trip_id) REFERENCES trips(trip_id),
             INDEX ix_booking_trip_status(trip_id, status),
             INDEX ix_booking_seat(trip_id, seat_no)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+        CREATE TABLE IF NOT EXISTS booking_seats (
+            seat_booking_id INT AUTO_INCREMENT PRIMARY KEY,
+            booking_id INT NOT NULL,
+            trip_id INT NOT NULL,
+            seat_no INT NOT NULL,
+            CONSTRAINT fk_booking_seat_booking FOREIGN KEY(booking_id) REFERENCES bookings(booking_id),
+            CONSTRAINT fk_booking_seat_trip FOREIGN KEY(trip_id) REFERENCES trips(trip_id),
+            UNIQUE KEY uq_booking_trip_seat(booking_id,trip_id,seat_no),
+            INDEX ix_booking_seat_trip_status(trip_id,seat_no)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
         CREATE TABLE IF NOT EXISTS payments (
             payment_id INT AUTO_INCREMENT PRIMARY KEY,
@@ -104,6 +177,11 @@ def init_db():
             INDEX ix_trip_update_latest(trip_id, update_time)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
     """)
+    db.execute(
+        """INSERT INTO booking_seats(booking_id,trip_id,seat_no)
+           SELECT bk.booking_id,bk.trip_id,bk.seat_no FROM bookings bk
+           WHERE NOT EXISTS (SELECT 1 FROM booking_seats bs WHERE bs.booking_id=bk.booking_id)"""
+    )
     count = db.execute("SELECT COUNT(*) AS trip_count FROM trips").fetchone()["trip_count"]
     if count == 0:
         today = date.today()
@@ -139,6 +217,88 @@ def init_db():
     db.close()
 
 
+def has_admin_account(db):
+    return bool(db.execute(
+        "SELECT user_id FROM users WHERE role='admin' AND is_active=1 LIMIT 1"
+    ).fetchone())
+
+
+def default_destination(user):
+    if user["role"] == "admin":
+        return url_for("admin")
+    if user["role"] == "driver":
+        return url_for("driver_updates")
+    return url_for("index")
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if g.current_user:
+        return redirect(default_destination(g.current_user))
+    if request.method == "POST":
+        user = AccountService(get_db()).authenticate(
+            request.form.get("email", ""),
+            request.form.get("password", ""),
+            request.form.get("role", ""),
+        )
+        if not user:
+            flash("Those sign-in details do not match an active account and selected role.", "error")
+        else:
+            session.clear()
+            session["user_id"] = user["user_id"]
+            flash(f"Welcome, {user['name']}.", "success")
+            return redirect(default_destination(user))
+    return render_template("login.html", admin_setup_available=not has_admin_account(get_db()))
+
+
+@app.route("/register", methods=["GET", "POST"])
+def register():
+    if g.current_user:
+        return redirect(default_destination(g.current_user))
+    if request.method == "POST":
+        db = get_db()
+        try:
+            AccountService(db).create_user(
+                request.form.get("name", ""), request.form.get("email", ""),
+                request.form.get("phone", ""), request.form.get("password", ""), "passenger",
+            )
+            db.commit()
+            flash("Passenger account created. You can now sign in.", "success")
+            return redirect(url_for("login"))
+        except (ValueError, mysql.connector.Error) as exc:
+            db.rollback()
+            flash(str(exc) or "Account could not be created.", "error")
+    return render_template("register.html")
+
+
+@app.route("/setup/admin", methods=["GET", "POST"])
+def setup_admin():
+    db = get_db()
+    if has_admin_account(db):
+        flash("An administrator account is already set up.", "info")
+        return redirect(url_for("login"))
+    if request.method == "POST":
+        try:
+            AccountService(db).create_user(
+                request.form.get("name", ""), request.form.get("email", ""),
+                request.form.get("phone", ""), request.form.get("password", ""), "admin",
+            )
+            db.commit()
+            flash("Administrator account created. Sign in with the administrator role.", "success")
+            return redirect(url_for("login"))
+        except (ValueError, mysql.connector.Error) as exc:
+            db.rollback()
+            flash(str(exc) or "Administrator account could not be created.", "error")
+    return render_template("setup_admin.html")
+
+
+@app.post("/logout")
+def logout():
+    session.clear()
+    flash("You have signed out.", "info")
+    return redirect(url_for("index"))
+
+
 @app.get("/")
 def index():
     source = request.args.get("source", "")
@@ -167,7 +327,8 @@ def trip_details(trip_id):
         flash("That trip could not be found.", "error")
         return redirect(url_for("index"))
     booked = {row["seat_no"] for row in get_db().execute(
-        "SELECT seat_no FROM bookings WHERE trip_id = ? AND status = 'Confirmed'", (trip_id,)
+        """SELECT bs.seat_no FROM booking_seats bs JOIN bookings bk USING(booking_id)
+           WHERE bs.trip_id = ? AND bk.status = 'Confirmed'""", (trip_id,)
     ).fetchall()}
     update = get_db().execute(
         """SELECT driver_name,bus_status,current_location,update_time FROM trip_updates
@@ -178,6 +339,7 @@ def trip_details(trip_id):
 
 
 @app.post("/book/<int:trip_id>")
+@role_required("passenger")
 def create_booking(trip_id):
     db = get_db()
     trip = TripRepository(db).get(trip_id)
@@ -185,12 +347,12 @@ def create_booking(trip_id):
         flash("That trip could not be found.", "error")
         return redirect(url_for("index"))
     try:
-        code, paid, transaction_id = BookingService(db).submit(
+        code, paid, transaction_id, total_amount = BookingService(db).submit(
             trip=trip,
-            seat_no=int(request.form.get("seat_no", "0")),
-            name=request.form.get("passenger_name", ""),
-            email=request.form.get("passenger_email", ""),
-            phone=request.form.get("passenger_phone", ""),
+            seat_nos=request.form.getlist("seat_nos"),
+            name=g.current_user["name"],
+            email=g.current_user["email"],
+            phone=g.current_user["phone"],
             simulated_result=request.form.get("payment_result", ""),
         )
     except (ValueError, mysql.connector.Error) as exc:
@@ -200,10 +362,12 @@ def create_booking(trip_id):
     if paid:
         return redirect(url_for("ticket", booking_code=code))
     return render_template("payment_result.html", trip=trip, paid=False,
-                           booking_code=code, transaction_id=transaction_id)
+                           booking_code=code, transaction_id=transaction_id,
+                           total_amount=total_amount)
 
 
 @app.get("/ticket/<booking_code>")
+@role_required("passenger")
 def ticket(booking_code):
     db = get_db()
     row = db.execute(
@@ -212,28 +376,41 @@ def ticket(booking_code):
                   t.boarding_point,t.boarding_time
            FROM bookings bk JOIN trips t USING(trip_id)
            JOIN routes r USING(route_id) JOIN buses b USING(bus_id)
-           WHERE bk.booking_code = ? AND bk.status IN ('Confirmed','Cancelled')""",
-        (booking_code,),
+           WHERE bk.booking_code = ? AND bk.passenger_email = ?
+             AND bk.status IN ('Confirmed','Cancelled')""",
+        (booking_code, g.current_user["email"]),
     ).fetchone()
     if not row:
         flash("Confirmed ticket not found.", "error")
         return redirect(url_for("index"))
     payment = db.execute(
-        "SELECT transaction_id FROM payments WHERE booking_id = ? AND status = 'Successful' ORDER BY payment_id DESC LIMIT 1",
+        "SELECT transaction_id,amount FROM payments WHERE booking_id = ? AND status = 'Successful' ORDER BY payment_id DESC LIMIT 1",
         (row["booking_id"],),
     ).fetchone()
+    seats = db.execute(
+        "SELECT seat_no FROM booking_seats WHERE booking_id=? ORDER BY seat_no",
+        (row["booking_id"],),
+    ).fetchall()
     refund = db.execute(
         "SELECT status,amount,transaction_id FROM refunds WHERE booking_id = ? ORDER BY refund_id DESC LIMIT 1",
         (row["booking_id"],),
     ).fetchone()
     return render_template("ticket.html", booking=row,
                            transaction_id=payment["transaction_id"] if payment else "",
+                           total_amount=payment["amount"] if payment else 0,
+                           seat_nos=[seat["seat_no"] for seat in seats],
                            refund=refund)
 
 
 @app.post("/cancel/<booking_code>")
+@role_required("passenger")
 def cancel_booking(booking_code):
     db = get_db()
+    owner = db.execute(
+        "SELECT passenger_email FROM bookings WHERE booking_code=?", (booking_code,)
+    ).fetchone()
+    if not owner or owner["passenger_email"] != g.current_user["email"]:
+        abort(404)
     try:
         refund_amount, transaction_id = BookingService(db).cancel(booking_code)
     except (ValueError, mysql.connector.Error) as exc:
@@ -246,6 +423,7 @@ def cancel_booking(booking_code):
 
 
 @app.route("/admin", methods=["GET", "POST"])
+@role_required("admin")
 def admin():
     db = get_db()
     if request.method == "POST":
@@ -294,13 +472,14 @@ def admin():
 
 
 @app.route("/driver/updates", methods=["GET", "POST"])
+@role_required("driver")
 def driver_updates():
     db = get_db()
     if request.method == "POST":
         try:
             TripUpdateService(db).submit(
                 trip_id=int(request.form.get("trip_id", "0")),
-                driver_name=request.form.get("driver_name", ""),
+                driver_name=g.current_user["name"],
                 bus_status=request.form.get("bus_status", ""),
                 current_location=request.form.get("current_location", ""),
             )
@@ -330,9 +509,36 @@ def driver_updates():
 
 
 @app.get("/admin/reports")
+@role_required("admin")
 def admin_reports():
     summary, trips, updates = OperationalReportRepository(get_db()).generate()
     return render_template("reports.html", summary=summary, trips=trips, updates=updates)
+
+
+@app.route("/admin/accounts", methods=["GET", "POST"])
+@role_required("admin")
+def admin_accounts():
+    db = get_db()
+    if request.method == "POST":
+        try:
+            role = request.form.get("role", "")
+            if role not in {"driver", "admin"}:
+                raise ValueError("Choose Driver or Administrator / manager.")
+            AccountService(db).create_user(
+                request.form.get("name", ""), request.form.get("email", ""),
+                request.form.get("phone", ""), request.form.get("password", ""), role,
+            )
+            db.commit()
+            flash(f"{role.title()} account created.", "success")
+        except (ValueError, mysql.connector.Error) as exc:
+            db.rollback()
+            flash(str(exc) or "The account could not be created.", "error")
+        return redirect(url_for("admin_accounts"))
+    users = db.execute(
+        """SELECT name,email,phone,role,created_at FROM users
+           WHERE role IN ('driver','admin') ORDER BY role,name"""
+    ).fetchall()
+    return render_template("admin_accounts.html", users=users)
 
 
 @app.cli.command("init-db")

@@ -8,17 +8,11 @@
     <p class="hero-note">Compare departure times, fares, and seat availability in one place.</p>
   </div>
   <div class="search-card">
-    <div class="search-title"><span class="step">01</span>
-      <div>
-        <h2>Search buses</h2>
-        <p>Choose your route and travel date.</p>
-      </div>
-    </div>
+    <div class="search-title"><span class="step">01</span><div><h2>Search buses</h2><p>Choose your route and travel date.</p></div></div>
     <form method="get" action="{{ url_for('index') }}" class="search-form">
       <label>From<input name="source" value="{{ source }}" placeholder="e.g. Kolkata" required></label>
       <label>To<input name="destination" value="{{ destination }}" placeholder="e.g. Durgapur" required></label>
-      <label class="date-field">Travel date<input name="travel_date" type="date" min="{{ today }}"
-          value="{{ travel_date }}"></label>
+      <label class="date-field">Travel date<input name="travel_date" type="date" min="{{ today }}" value="{{ travel_date }}"></label>
       <button class="button primary" type="submit">Search buses <span>→</span></button>
     </form>
     <div class="search-foot"><span class="dot"></span> Live seat availability from the demo schedule</div>
@@ -27,58 +21,22 @@
 
 {% if searched %}
 <section class="results-section">
-  <div class="section-heading">
-    <div>
-      <p class="eyebrow">Search results</p>
-      <h2>{{ source }} <span class="arrow">→</span> {{ destination }}</h2>
-    </div><span class="result-count">{{ trips|length }} buses</span>
-  </div>
+  <div class="section-heading"><div><p class="eyebrow">Search results</p><h2>{{ source }} <span class="arrow">→</span> {{ destination }}</h2></div><span class="result-count">{{ trips|length }} buses</span></div>
   {% if trips %}<div class="trip-list">
     {% for trip in trips %}
     <article class="trip-card">
-      <div class="trip-operator"><span class="bus-icon">▰</span>
-        <div><strong>{{ trip.bus.operator }}</strong><small>{{ trip.bus.registration_no }}</small></div>
-      </div>
-      <div class="route-times">
-        <div><strong>{{ trip.departure_time }}</strong><small>{{ trip.route.source }}</small></div>
-        <div class="duration"><span></span><small>{{ trip.travel_date.strftime('%d %b %Y') }}</small></div>
-        <div><strong>{{ trip.arrival_time }}</strong><small>{{ trip.route.destination }}</small></div>
-      </div>
-      <div class="trip-price"><strong>₹{{ '%.0f'|format(trip.fare) }}</strong><small>{{ trip.available_seats }} seats
-          left</small></div>
+      <div class="trip-operator"><span class="bus-icon">▰</span><div><strong>{{ trip.bus.operator }}</strong><small>{{ trip.bus.registration_no }}</small></div></div>
+      <div class="route-times"><div><strong>{{ trip.departure_time }}</strong><small>{{ trip.route.source }}</small></div><div class="duration"><span></span><small>{{ trip.travel_date.strftime('%d %b %Y') }}</small></div><div><strong>{{ trip.arrival_time }}</strong><small>{{ trip.route.destination }}</small></div></div>
+      <div class="trip-price"><strong>₹{{ '%.0f'|format(trip.fare) }}</strong><small>{{ trip.available_seats }} seats left</small></div>
       <a class="button outline" href="{{ url_for('trip_details', trip_id=trip.trip_id) }}">View trip <span>→</span></a>
     </article>
     {% endfor %}
-  </div>{% else %}<div class="empty-state"><span class="empty-icon">⌕</span>
-    <div>
-      <h3>No buses found for this search</h3>
-      <p>Try another route or travel date. You can change the search above.</p>
-    </div>
-  </div>{% endif %}
+  </div>{% else %}<div class="empty-state"><span class="empty-icon">⌕</span><div><h3>No buses found for this search</h3><p>Try another route or travel date. You can change the search above.</p></div></div>{% endif %}
 </section>
 {% else %}
 <section class="below-hero">
-  <div class="section-heading">
-    <div>
-      <p class="eyebrow">How it works</p>
-      <h2>Your trip, made simpler.</h2>
-    </div>
-    <p class="muted">Search first, then review a trip’s route, boarding point, and available seats.</p>
-  </div>
-  <div class="feature-grid">
-    <article><span class="feature-number">01</span>
-      <h3>Compare routes</h3>
-      <p>See schedules and fares for matching buses.</p>
-    </article>
-    <article><span class="feature-number">02</span>
-      <h3>Check availability</h3>
-      <p>Review seats remaining before choosing a trip.</p>
-    </article>
-    <article><span class="feature-number">03</span>
-      <h3>Manage services</h3>
-      <p>Administrators can add sample routes, buses, and schedules.</p>
-    </article>
-  </div>
+  <div class="section-heading"><div><p class="eyebrow">How it works</p><h2>Your trip, made simpler.</h2></div><p class="muted">Search first, then review a trip’s route, boarding point, and available seats.</p></div>
+  <div class="feature-grid"><article><span class="feature-number">01</span><h3>Compare routes</h3><p>See schedules and fares for matching buses.</p></article><article><span class="feature-number">02</span><h3>Check availability</h3><p>Review seats remaining before choosing a trip.</p></article><article><span class="feature-number">03</span><h3>Manage services</h3><p>Administrators can add sample routes, buses, and schedules.</p></article></div>
 </section>
 {% endif %}
 {% endblock %}

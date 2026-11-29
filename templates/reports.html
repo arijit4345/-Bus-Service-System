@@ -2,93 +2,31 @@
 {% block title %}Operational reports · Bus Service System{% endblock %}
 {% block content %}
 <a class="back-link" href="{{ url_for('admin') }}">← Back to services</a>
-<section class="detail-heading admin-heading">
-  <p class="eyebrow">Administrator workspace</p>
-  <h1>Operational reports</h1>
-  <p>Booking activity, payment totals, refunds, and trip occupancy.</p>
-</section>
+<section class="detail-heading admin-heading"><p class="eyebrow">Administrator workspace</p><h1>Operational reports</h1><p>Booking activity, payment totals, refunds, and trip occupancy.</p></section>
 
 <section class="report-grid" aria-label="Booking and payment summary">
   <article class="panel report-card"><span>Total bookings</span><strong>{{ summary.total_bookings }}</strong></article>
   <article class="panel report-card"><span>Confirmed</span><strong>{{ summary.confirmed }}</strong></article>
   <article class="panel report-card"><span>Cancelled</span><strong>{{ summary.cancelled }}</strong></article>
   <article class="panel report-card"><span>Payment failed</span><strong>{{ summary.payment_failed }}</strong></article>
-  <article class="panel report-card"><span>Gross payments</span><strong>₹{{ '%.0f'|format(summary.gross_revenue)
-      }}</strong></article>
-  <article class="panel report-card"><span>Refunds issued</span><strong>₹{{ '%.0f'|format(summary.refunds) }}</strong>
-  </article>
-  <article class="panel report-card report-net"><span>Net collected</span><strong>₹{{ '%.0f'|format(summary.net_revenue)
-      }}</strong></article>
+  <article class="panel report-card"><span>Gross payments</span><strong>₹{{ '%.0f'|format(summary.gross_revenue) }}</strong></article>
+  <article class="panel report-card"><span>Refunds issued</span><strong>₹{{ '%.0f'|format(summary.refunds) }}</strong></article>
+  <article class="panel report-card report-net"><span>Net collected</span><strong>₹{{ '%.0f'|format(summary.net_revenue) }}</strong></article>
 </section>
 
 <section class="admin-table-section report-table-section">
-  <div class="section-heading">
-    <div>
-      <p class="eyebrow">Service overview</p>
-      <h2>Trips and occupancy</h2>
-    </div><span class="result-count">{{ trips|length }} trips</span>
-  </div>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Date</th>
-          <th>Route</th>
-          <th>Bus</th>
-          <th>Trip status</th>
-          <th>Seats booked</th>
-          <th>Latest update</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for trip in trips %}<tr>
-          <td>{{ trip.travel_date.strftime('%d %b %Y') }}</td>
-          <td>{{ trip.source }} → {{ trip.destination }}</td>
-          <td>{{ trip.operator }}</td>
-          <td><span class="status">{{ trip.status }}</span></td>
-          <td>{{ trip.confirmed_bookings }} / {{ trip.capacity }}</td>
-          <td>{% if trip.latest_update %}{{ trip.latest_update.bus_status }} · {{ trip.latest_update.current_location
-            }}{% else %}<span class="muted-inline">No update</span>{% endif %}</td>
-        </tr>
-        {% else %}<tr>
-          <td colspan="6">No trips are available for reporting.</td>
-        </tr>{% endfor %}
-      </tbody>
-    </table>
-  </div>
+  <div class="section-heading"><div><p class="eyebrow">Service overview</p><h2>Trips and occupancy</h2></div><span class="result-count">{{ trips|length }} trips</span></div>
+  <div class="table-wrap"><table><thead><tr><th>Date</th><th>Route</th><th>Bus</th><th>Trip status</th><th>Seats booked</th><th>Latest update</th></tr></thead><tbody>
+    {% for trip in trips %}<tr><td>{{ trip.travel_date.strftime('%d %b %Y') }}</td><td>{{ trip.source }} → {{ trip.destination }}</td><td>{{ trip.operator }}</td><td><span class="status">{{ trip.status }}</span></td><td>{{ trip.confirmed_bookings }} / {{ trip.capacity }}</td><td>{% if trip.latest_update %}{{ trip.latest_update.bus_status }} · {{ trip.latest_update.current_location }}{% else %}<span class="muted-inline">No update</span>{% endif %}</td></tr>
+    {% else %}<tr><td colspan="6">No trips are available for reporting.</td></tr>{% endfor %}
+  </tbody></table></div>
 </section>
 
 <section class="admin-table-section report-table-section">
-  <div class="section-heading">
-    <div>
-      <p class="eyebrow">Driver activity</p>
-      <h2>Latest trip updates</h2>
-    </div><span class="result-count">{{ updates|length }} updates</span>
-  </div>
-  <div class="table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>Time</th>
-          <th>Driver</th>
-          <th>Trip ID</th>
-          <th>Status</th>
-          <th>Location</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for update in updates %}<tr>
-          <td>{{ update.update_time.strftime('%d %b %Y, %H:%M') }}</td>
-          <td>{{ update.driver_name }}</td>
-          <td>{{ update.trip_id }}</td>
-          <td><span class="status">{{ update.bus_status }}</span></td>
-          <td>{{ update.current_location }}</td>
-        </tr>
-        {% else %}<tr>
-          <td colspan="5">No driver updates have been submitted.</td>
-        </tr>{% endfor %}
-      </tbody>
-    </table>
-  </div>
+  <div class="section-heading"><div><p class="eyebrow">Driver activity</p><h2>Latest trip updates</h2></div><span class="result-count">{{ updates|length }} updates</span></div>
+  <div class="table-wrap"><table><thead><tr><th>Time</th><th>Driver</th><th>Trip ID</th><th>Status</th><th>Location</th></tr></thead><tbody>
+    {% for update in updates %}<tr><td>{{ update.update_time.strftime('%d %b %Y, %H:%M') }}</td><td>{{ update.driver_name }}</td><td>{{ update.trip_id }}</td><td><span class="status">{{ update.bus_status }}</span></td><td>{{ update.current_location }}</td></tr>
+    {% else %}<tr><td colspan="5">No driver updates have been submitted.</td></tr>{% endfor %}
+  </tbody></table></div>
 </section>
 {% endblock %}

@@ -1,6 +1,6 @@
 # Bus Service System prototype
 
-This is Increment 3 of the BSS prototype: a Python/Flask web app backed by a MySQL-compatible database, with passenger search and booking, simulated payments, ticketing, cancellation/refunds, driver trip updates, operational reports, and administrator service management.
+This is the BSS web prototype: a Python/Flask application backed by a MySQL-compatible database, with role-based passenger/driver/admin accounts, passenger search and multi-seat booking, simulated payments, ticketing, cancellation/refunds, driver trip updates, operational reports, and administrator service management.
 
 ## Run locally
 
@@ -25,14 +25,14 @@ $env:BSS_DB_PASSWORD = "your-local-mysql-password"
 $env:BSS_SECRET_KEY = "a-long-random-development-secret"
 ```
 
-Tables and sample data are created automatically on first run, after `bss_db` exists. Sample data is for demonstration only. Payment success/failure is simulated; no card or bank details are collected. Failed payment attempts are recorded and their seats are released. The administrator page is intentionally open in this prototype because login is excluded from the assignment's prototype implementation requirement.
+Tables and sample data are created automatically on first run, after `bss_db` exists. Existing single-seat bookings are migrated into the seat detail table automatically. Passenger registration is self-service. On first deployment, create the initial administrator at `/setup/admin`; that page closes after the first admin is created. Administrators can create driver and additional admin accounts. Passengers choose multiple seats and are charged `fare × selected seat count`; a booking has one bill and one ticket reference. Sample schedules and simulated payment/refund outcomes are for demonstration only; no card or bank details are collected.
 
 ## Increment plan
 
 - Increment 1: bus search, trip details, and management of buses/routes/schedules.
 - Increment 2: seat selection, booking, ticket generation, and payment simulation.
 - Increment 3: cancellation/refund handling, driver trip updates, and operational reports.
-- Increment 4: integration, usability refinement, and test-plan execution.
+- Increment 4: role-based sign-in, passenger registration, account management, multi-seat booking, and billing refinement.
 
 The final demo will cover at least six of the eleven non-login functional requirements. The exact requirement coverage will be tracked in the SRS/test-plan mapping.
 

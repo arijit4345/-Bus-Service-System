@@ -2,21 +2,14 @@
 {% block title %}Cancellation result · Bus Service System{% endblock %}
 {% block content %}
 <section class="payment-failed panel {% if success %}cancellation-success{% endif %}">
-    {% if success %}
-    <span class="success-mark">✓</span>
-    <p class="eyebrow">Cancellation confirmed</p>
-    <h1>Booking cancelled.</h1>
-    <p>The seat is available again. A full simulated refund of <strong>₹{{ '%.0f'|format(refund_amount) }}</strong> was
-        processed.</p>
-    <div class="failure-reference"><span>Booking reference</span><strong>{{ booking_code }}</strong><span>Refund
-            transaction</span><strong>{{ transaction_id }}</strong></div>
-    {% else %}
-    <span class="failure-mark">!</span>
-    <p class="eyebrow">Cancellation not completed</p>
-    <h1>Booking unchanged.</h1>
-    <p>{{ error }}</p>
-    <div class="failure-reference"><span>Booking reference</span><strong>{{ booking_code }}</strong></div>
-    {% endif %}
-    <a class="button primary" href="{{ url_for('index') }}">Search buses <span>→</span></a>
+  {% if success %}
+    <span class="success-mark">✓</span><p class="eyebrow">Cancellation confirmed</p><h1>Booking cancelled.</h1>
+    <p>All seats in this booking are available again. A simulated refund of <strong>₹{{ '%.2f'|format(refund_amount) }}</strong> was processed.</p>
+    <div class="failure-reference"><span>Booking reference</span><strong>{{ booking_code }}</strong><span>Refund transaction</span><strong>{{ transaction_id }}</strong></div>
+  {% else %}
+    <span class="failure-mark">!</span><p class="eyebrow">Cancellation not completed</p><h1>Booking unchanged.</h1>
+    <p>{{ error }}</p><div class="failure-reference"><span>Booking reference</span><strong>{{ booking_code }}</strong></div>
+  {% endif %}
+  <a class="button primary" href="{{ url_for('index') }}">Search buses <span>→</span></a>
 </section>
 {% endblock %}

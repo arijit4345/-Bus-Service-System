@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Sign in · Bus Service System{% endblock %}
+{% block content %}
+<section class="auth-page">
+  <article class="panel auth-card">
+    <p class="eyebrow">Welcome back</p><h1>Sign in to BSS</h1>
+    <p class="auth-intro">Choose your role and use the account credentials assigned to you.</p>
+    <form method="post" class="stack-form">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <label>Sign in as<select name="role" required><option value="passenger">Passenger / User</option><option value="driver">Driver</option><option value="admin">Administrator / Manager</option></select></label>
+      <label>Email<input type="email" name="email" autocomplete="username" required></label>
+      <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
+      <button class="button primary" type="submit">Sign in</button>
+    </form>
+    <p class="auth-links"><a href="{{ url_for('register') }}">Create a passenger account</a></p>
+    {% if admin_setup_available %}<p class="setup-callout">First time setting up BSS? <a href="{{ url_for('setup_admin') }}">Create the first administrator account</a>.</p>{% endif %}
+  </article>
+</section>
+{% endblock %}

@@ -2,55 +2,47 @@
 {% block title %}Trip details · Bus Service System{% endblock %}
 {% block content %}
 <a class="back-link" href="{{ url_for('index') }}">← Back to search</a>
-<section class="detail-heading">
-  <p class="eyebrow">Trip {{ '%04d'|format(trip.trip_id) }}</p>
-  <h1>{{ trip.route.source }} <span class="arrow">→</span> {{ trip.route.destination }}</h1>
-  <p>{{ trip.travel_date.strftime('%A, %d %B %Y') }} · {{ trip.bus.operator }}</p>
-</section>
+<section class="detail-heading"><p class="eyebrow">Trip {{ '%04d'|format(trip.trip_id) }}</p><h1>{{ trip.route.source }} <span class="arrow">→</span> {{ trip.route.destination }}</h1><p>{{ trip.travel_date.strftime('%A, %d %B %Y') }} · {{ trip.bus.operator }}</p></section>
 <section class="detail-grid">
   <article class="panel trip-detail-panel">
-    <div class="detail-row"><span>Departure</span><strong>{{ trip.departure_time }} <small>{{ trip.route.source
-          }}</small></strong></div>
-    <div class="detail-row"><span>Arrival</span><strong>{{ trip.arrival_time }} <small>{{ trip.route.destination
-          }}</small></strong></div>
-    <div class="detail-row"><span>Boarding</span><strong>{{ trip.boarding_point }} <small>Board by {{ trip.boarding_time
-          }}</small></strong></div>
-    <div class="detail-row"><span>Bus</span><strong>{{ trip.bus.operator }} <small>{{ trip.bus.registration_no
-          }}</small></strong></div>
+    <div class="detail-row"><span>Departure</span><strong>{{ trip.departure_time }} <small>{{ trip.route.source }}</small></strong></div>
+    <div class="detail-row"><span>Arrival</span><strong>{{ trip.arrival_time }} <small>{{ trip.route.destination }}</small></strong></div>
+    <div class="detail-row"><span>Boarding</span><strong>{{ trip.boarding_point }} <small>Board by {{ trip.boarding_time }}</small></strong></div>
+    <div class="detail-row"><span>Bus</span><strong>{{ trip.bus.operator }} <small>{{ trip.bus.registration_no }}</small></strong></div>
     <div class="detail-row"><span>Route stops</span><strong>{{ trip.route.stops or 'Direct route' }}</strong></div>
-    <div class="detail-row driver-update-row"><span>Latest driver update</span>{% if update %}<strong><span
-          class="status">{{ update.bus_status }}</span><small>{{ update.current_location }} · {{
-          update.update_time.strftime('%d %b, %H:%M') }}</small></strong>{% else %}<strong class="update-empty">No trip
-        update submitted yet</strong>{% endif %}</div>
+    <div class="detail-row driver-update-row"><span>Latest driver update</span>{% if update %}<strong><span class="status">{{ update.bus_status }}</span><small>{{ update.current_location }} · {{ update.update_time.strftime('%d %b, %H:%M') }}</small></strong>{% else %}<strong class="update-empty">No trip update submitted yet</strong>{% endif %}</div>
   </article>
-  <aside class="panel fare-panel">
-    <p class="eyebrow">Choose your seat</p>
-    <div class="fare">₹{{ '%.0f'|format(trip.fare) }} <small>per passenger</small></div>
-    <p>{{ trip.available_seats }} of {{ trip.bus.capacity }} seats available</p>
-    <form method="post" action="{{ url_for('create_booking', trip_id=trip.trip_id) }}" class="stack-form booking-form">
-      <fieldset class="seat-picker">
-        <legend>Seat number</legend>
-        <div class="seat-grid">
-          {% for seat_no in range(1, trip.bus.capacity + 1) %}
-          {% if seat_no in booked %}<span class="seat occupied" aria-label="Seat {{ seat_no }} booked">{{ seat_no
-            }}</span>
-          {% else %}<label class="seat-choice"><input type="radio" name="seat_no" value="{{ seat_no }}" required><span
-              class="seat">{{ seat_no }}</span></label>{% endif %}
-          {% endfor %}
-        </div>
-        <div class="seat-legend"><span><i class="legend-free"></i>Available</span><span><i
-              class="legend-booked"></i>Booked</span></div>
-      </fieldset>
-      <label>Passenger name<input name="passenger_name" autocomplete="name" required></label>
-      <label>Email<input name="passenger_email" type="email" autocomplete="email" required></label>
-      <label>Phone<input name="passenger_phone" type="tel" autocomplete="tel" required></label>
-      <label>Demo payment result<select name="payment_result" required>
-          <option value="success">Successful payment</option>
-          <option value="failure">Failed payment (seat will be released)</option>
-        </select></label>
-      <button class="button primary" type="submit">Book and pay <span>→</span></button>
+  <aside class="panel fare-panel"><p class="eyebrow">Choose your seat</p><div class="fare">₹{{ '%.0f'|format(trip.fare) }} <small>per passenger</small></div><p>{{ trip.available_seats }} of {{ trip.bus.capacity }} seats available</p>
+    {% if current_user and current_user.role == 'passenger' %}
+    <form method="post" action="{{ url_for('create_booking', trip_id=trip.trip_id) }}" class="stack-form booking-form" id="booking-form" data-fare="{{ trip.fare }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <fieldset class="seat-picker"><legend>Choose one or more seats</legend><div class="seat-grid">
+        {% for seat_no in range(1, trip.bus.capacity + 1) %}
+          {% if seat_no in booked %}<span class="seat occupied" aria-label="Seat {{ seat_no }} booked">{{ seat_no }}</span>
+          {% else %}<label class="seat-choice"><input type="checkbox" name="seat_nos" value="{{ seat_no }}"><span class="seat">{{ seat_no }}</span></label>{% endif %}
+        {% endfor %}
+      </div><div class="seat-legend"><span><i class="legend-free"></i>Available</span><span><i class="legend-booked"></i>Booked</span></div></fieldset>
+      <div class="bill-summary"><div><span>Fare per seat</span><strong>₹{{ '%.2f'|format(trip.fare) }}</strong></div><div><span>Selected seats</span><strong id="selected-seat-count">0</strong></div><div class="bill-total"><span>Total bill</span><strong id="booking-total">₹0.00</strong></div></div>
+      <label>Demo payment result<select name="payment_result" required><option value="success">Successful payment</option><option value="failure">Failed payment (seat will be released)</option></select></label>
+      <button class="button primary" type="submit">Confirm seats and pay <span>→</span></button>
       <small class="demo-note">This prototype simulates the payment gateway. Do not enter card or bank details.</small>
     </form>
+    {% elif current_user %}<p class="login-booking-note">Sign in as a passenger account to book seats.</p>
+    {% else %}<a class="button primary login-booking-button" href="{{ url_for('login') }}">Sign in to book seats →</a>{% endif %}
   </aside>
 </section>
+{% if current_user and current_user.role == 'passenger' %}
+<script>
+  (() => {
+    const form = document.getElementById('booking-form');
+    const fare = Number(form.dataset.fare);
+    const updateBill = () => {
+      const count = form.querySelectorAll('input[name="seat_nos"]:checked').length;
+      document.getElementById('selected-seat-count').textContent = count;
+      document.getElementById('booking-total').textContent = `₹${(fare * count).toFixed(2)}`;
+    };
+    form.addEventListener('change', updateBill);
+  })();
+</script>
+{% endif %}
 {% endblock %}

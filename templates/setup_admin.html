@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Initial administrator setup · Bus Service System{% endblock %}
+{% block content %}
+<section class="auth-page">
+  <article class="panel auth-card">
+    <p class="eyebrow">One-time setup</p><h1>Create the first administrator</h1>
+    <p class="auth-intro">This setup page closes after the first administrator account is created. Keep the password private.</p>
+    <form method="post" class="stack-form">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}">
+      <label>Administrator name<input name="name" maxlength="120" required></label>
+      <label>Email<input type="email" name="email" maxlength="254" required></label>
+      <label>Phone<input type="tel" name="phone" maxlength="30"></label>
+      <label>Password<input type="password" name="password" minlength="8" autocomplete="new-password" required><small>Use at least 8 characters.</small></label>
+      <button class="button primary" type="submit">Create administrator account</button>
+    </form>
+  </article>
+</section>
+{% endblock %}
