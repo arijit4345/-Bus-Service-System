@@ -75,7 +75,7 @@ def expose_template_helpers():
         if "_csrf_token" not in session:
             session["_csrf_token"] = secrets.token_urlsafe(32)
         return session["_csrf_token"]
-    return {"csrf_token": csrf_token}
+    return {"csrf_token": csrf_token, "current_user": g.current_user}
 
 
 def init_db():
