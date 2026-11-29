@@ -1405,3 +1405,237 @@ td {
         background: #f3f3f3
     }
 }
+
+/* Narrow-phone layout refinements */
+@media(max-width:480px) {
+    .page {
+        width: calc(100% - 28px)
+    }
+
+    .hero {
+        padding: 30px 0 34px;
+        min-height: 0
+    }
+
+    .hero h1 {
+        font-size: clamp(31px, 9vw, 36px)
+    }
+
+    .search-card {
+        padding: 20px 16px
+    }
+
+    .search-form {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 13px
+    }
+
+    .search-form label,
+    .stack-form label {
+        min-width: 0
+    }
+
+    .search-form input,
+    .stack-form input,
+    .stack-form select {
+        width: 100%;
+        min-width: 0;
+        min-height: 46px;
+        font-size: 16px
+    }
+
+    .date-field,
+    .search-form .button {
+        grid-column: auto
+    }
+
+    .search-form .button {
+        width: 100%;
+        min-height: 48px
+    }
+
+    .search-foot {
+        align-items: flex-start;
+        line-height: 1.45
+    }
+
+    .section-heading {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 9px
+    }
+
+    .section-heading h2 {
+        overflow-wrap: anywhere
+    }
+
+    .trip-card {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 13px 10px;
+        padding: 15px
+    }
+
+    .trip-operator {
+        min-width: 0
+    }
+
+    .trip-operator>div {
+        min-width: 0
+    }
+
+    .trip-operator strong,
+    .trip-operator small {
+        overflow-wrap: anywhere
+    }
+
+    .trip-card .route-times {
+        grid-column: 1/-1;
+        grid-row: 2;
+        min-width: 0
+    }
+
+    .route-times>div {
+        min-width: 0
+    }
+
+    .route-times strong {
+        font-size: 14px
+    }
+
+    .trip-price {
+        text-align: right
+    }
+
+    .trip-card .button {
+        grid-column: 1/-1;
+        min-height: 46px
+    }
+
+    .detail-heading h1 {
+        font-size: clamp(25px, 7.5vw, 31px);
+        overflow-wrap: anywhere
+    }
+
+    .detail-row {
+        gap: 12px
+    }
+
+    .detail-row strong {
+        max-width: 62%;
+        overflow-wrap: anywhere
+    }
+
+    .two-fields {
+        grid-template-columns: minmax(0, 1fr)
+    }
+
+    .admin-grid {
+        gap: 12px
+    }
+
+    .form-panel {
+        padding: 18px
+    }
+
+    .table-wrap {
+        max-width: 100%;
+        overscroll-behavior-x: contain
+    }
+
+    .ticket-page {
+        width: 100%;
+        padding: 30px 0
+    }
+
+    .ticket-route {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px 12px;
+        padding: 18px
+    }
+
+    .ticket-details {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 14px;
+        padding: 18px
+    }
+
+    .ticket-details>div,
+    .ticket-route>div {
+        min-width: 0;
+        overflow-wrap: anywhere
+    }
+
+    .ticket-footer {
+        overflow-wrap: anywhere
+    }
+
+    .payment-failed {
+        margin: 30px auto;
+        padding: 20px
+    }
+
+    .failure-reference {
+        grid-template-columns: minmax(0, 1fr);
+        overflow-wrap: anywhere
+    }
+
+    .footer {
+        padding: 12px 14px;
+        text-align: center;
+        line-height: 1.4
+    }
+}
+
+@media(max-width:360px) {
+    .topbar {
+        height: auto;
+        min-height: 64px;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 9px 14px
+    }
+
+    .brand {
+        font-size: 13px
+    }
+
+    .topbar nav {
+        width: 100%;
+        justify-content: flex-end
+    }
+
+    .topbar nav a {
+        min-height: 40px;
+        padding: 8px 10px
+    }
+
+    .hero h1 {
+        font-size: 31px
+    }
+
+    .route-times {
+        gap: 6px
+    }
+
+    .route-times strong {
+        font-size: 13px
+    }
+
+    .seat-grid {
+        grid-template-columns: repeat(4, minmax(32px, 1fr));
+        gap: 6px
+    }
+
+    .seat {
+        height: 36px
+    }
+
+    .ticket-success {
+        align-items: flex-start
+    }
+
+    .ticket-success h1,
+    .payment-failed h1 {
+        font-size: 23px
+    }
+}
