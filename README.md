@@ -2,6 +2,7 @@
 
 This is the BSS web prototype: a Python/Flask application backed by a MySQL-compatible database, with role-based passenger/driver/admin accounts, passenger search and multi-seat booking, simulated payments, ticketing, cancellation/refunds, driver trip updates, operational reports, and administrator service management.
 
+## Web Application URL: https://bus-service-system-y8ym.onrender.com
 ## Run locally
 
 1. Install Python 3.10 or later and MySQL Server.
